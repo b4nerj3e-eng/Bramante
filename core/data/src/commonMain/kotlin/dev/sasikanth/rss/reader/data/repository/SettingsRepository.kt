@@ -79,6 +79,8 @@ class SettingsRepository(
   private val doubleTapWebViewKey = booleanPreferencesKey("bramante_double_tap_web_view")
   private val fullWidthImagesKey = booleanPreferencesKey("bramante_full_width_images")
   private val inlineVideosKey = booleanPreferencesKey("bramante_inline_videos")
+  private val offlineImagesKey = booleanPreferencesKey("bramante_offline_images")
+  private val offlineWifiOnlyKey = booleanPreferencesKey("bramante_offline_wifi_only")
   private val webViewFeedIdsKey = stringSetPreferencesKey("bramante_web_view_feed_ids")
   private val enableNotificationsKey = booleanPreferencesKey("enable_notifications")
   private val groupByFeedNotificationsKey = booleanPreferencesKey("group_by_feed_notifications")
@@ -257,6 +259,16 @@ class SettingsRepository(
   val inlineVideos: Flow<Boolean> =
     dataStore.data
       .map { preferences -> preferences[inlineVideosKey] ?: true }
+      .distinctUntilChanged()
+
+  val offlineImages: Flow<Boolean> =
+    dataStore.data
+      .map { preferences -> preferences[offlineImagesKey] ?: true }
+      .distinctUntilChanged()
+
+  val offlineWifiOnly: Flow<Boolean> =
+    dataStore.data
+      .map { preferences -> preferences[offlineWifiOnlyKey] ?: true }
       .distinctUntilChanged()
 
   /** Feeds whose articles open in the web view instead of the feed content. */
@@ -470,6 +482,14 @@ class SettingsRepository(
 
   suspend fun toggleInlineVideos(value: Boolean) {
     dataStore.edit { preferences -> preferences[inlineVideosKey] = value }
+  }
+
+  suspend fun toggleOfflineImages(value: Boolean) {
+    dataStore.edit { preferences -> preferences[offlineImagesKey] = value }
+  }
+
+  suspend fun toggleOfflineWifiOnly(value: Boolean) {
+    dataStore.edit { preferences -> preferences[offlineWifiOnlyKey] = value }
   }
 
   suspend fun setFeedOpensInWebView(feedId: String, openInWebView: Boolean) {

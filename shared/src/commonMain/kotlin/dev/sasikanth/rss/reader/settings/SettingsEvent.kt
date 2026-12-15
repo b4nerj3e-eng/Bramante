@@ -85,6 +85,14 @@ sealed interface SettingsEvent {
 
   data class ToggleInlineVideos(val value: Boolean) : SettingsEvent
 
+  data class ToggleOfflineImages(val value: Boolean) : SettingsEvent
+
+  data class ToggleOfflineWifiOnly(val value: Boolean) : SettingsEvent
+
+  data object RefreshImageCacheSize : SettingsEvent
+
+  data object ClearImageCache : SettingsEvent
+
   data class ToggleNotifications(val value: Boolean) : SettingsEvent
 
   data class ToggleGroupByFeedNotifications(val value: Boolean) : SettingsEvent

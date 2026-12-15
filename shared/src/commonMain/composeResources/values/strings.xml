@@ -766,10 +766,18 @@
   <string name="settingsFullWidthImagesSubtitle">Show article images uncropped and edge to edge</string>
   <string name="settingsInlineVideosTitle">Play videos in the article</string>
   <string name="settingsInlineVideosSubtitle">Play YouTube videos inside the article instead of opening another app</string>
+  <string name="settingsHeaderOffline">Offline reading</string>
+  <string name="settingsOfflineImagesTitle">Download images for offline reading</string>
+  <string name="settingsOfflineImagesSubtitle">After each sync, save the images of your newest unread articles. To also save full articles, turn on “Download full articles” in Services and sync.</string>
+  <string name="settingsOfflineWifiOnlyTitle">Only on Wi-Fi</string>
+  <string name="settingsOfflineWifiOnlySubtitle">Don't download images over mobile data</string>
   <string name="mediaMenuShareImage">Share image</string>
   <string name="mediaMenuShareLink">Share link</string>
   <string name="mediaMenuCopyLink">Copy link</string>
   <string name="mediaMenuLinkCopied">Link copied</string>
   <string name="mediaMenuOpenYouTube">Open in YouTube</string>
   <string name="mediaMenuOpenVideo">Open in another app</string>
+  <string name="settingsImageCacheTitle">Saved images</string>
+  <string name="settingsImageCacheSubtitle">%1$s used of %2$s</string>
+  <string name="settingsImageCacheClear">Clear</string>
 </resources>

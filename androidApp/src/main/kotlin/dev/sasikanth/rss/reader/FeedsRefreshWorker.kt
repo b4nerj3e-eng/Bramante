@@ -28,6 +28,7 @@ import dev.sasikanth.rss.reader.data.repository.SettingsRepository
 import dev.sasikanth.rss.reader.data.sync.SyncCoordinator
 import dev.sasikanth.rss.reader.data.sync.utils.NewArticleNotifier
 import dev.sasikanth.rss.reader.logging.CrashReporter
+import dev.sasikanth.rss.reader.offline.OfflineImageDownloader
 import dev.sasikanth.rss.reader.widget.GlanceWidgetUpdater
 import java.time.Duration
 import kotlinx.coroutines.CancellationException
@@ -40,6 +41,7 @@ class FeedsRefreshWorker(
   private val settingsRepository: SettingsRepository,
   private val syncCoordinator: SyncCoordinator,
   private val newArticleNotifier: NewArticleNotifier,
+  private val offlineImageDownloader: OfflineImageDownloader,
 ) : CoroutineWorker(context, workerParameters) {
 
   companion object {
@@ -88,6 +90,7 @@ class FeedsRefreshWorker(
         )
 
         GlanceWidgetUpdater.update(applicationContext)
+        offlineImageDownloader.downloadIfEnabled()
 
         Result.success()
       } catch (e: CancellationException) {

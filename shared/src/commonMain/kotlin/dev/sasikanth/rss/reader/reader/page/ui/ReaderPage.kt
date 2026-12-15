@@ -58,6 +58,7 @@ import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import coil3.compose.LocalPlatformContext
 import com.mikepenz.markdown.compose.LocalImageTransformer
 import com.mikepenz.markdown.compose.LocalMarkdownAnimations
 import com.mikepenz.markdown.compose.LocalMarkdownAnnotator
@@ -92,6 +93,7 @@ import dev.sasikanth.rss.reader.markdown.LocalReaderContentWidth
 import dev.sasikanth.rss.reader.markdown.MarkdownVideo
 import dev.sasikanth.rss.reader.markdown.rememberAnnotatorSettings
 import dev.sasikanth.rss.reader.media.PlaybackState
+import dev.sasikanth.rss.reader.offline.isNetworkAvailable
 import dev.sasikanth.rss.reader.platform.LocalLinkHandler
 import dev.sasikanth.rss.reader.reader.ReaderContentType
 import dev.sasikanth.rss.reader.reader.ReaderScreenArgs
@@ -210,9 +212,11 @@ internal fun ReaderPage(
     readerPreferences = readerPreferences,
     onMediaLongPress = onMediaLongPress,
   ) { updateContentWidth ->
+    val platformContext = LocalPlatformContext.current
+    val isOnline = remember(readerPost.id) { platformContext.isNetworkAvailable() }
     Box(modifier = modifier.clipToBounds()) {
       when (contentType) {
-        ReaderContentType.Article if showWebView -> {
+        ReaderContentType.Article if showWebView && isOnline -> {
           ReaderWebView(
             url = readerPost.link,
             onDoubleTap = pageViewModel::toggleWebView,

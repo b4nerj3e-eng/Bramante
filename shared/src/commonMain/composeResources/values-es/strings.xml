@@ -717,4 +717,12 @@
   <string name="mediaMenuLinkCopied">Enlace copiado</string>
   <string name="mediaMenuOpenYouTube">Abrir en YouTube</string>
   <string name="mediaMenuOpenVideo">Abrir en otra app</string>
+  <string name="settingsHeaderOffline">Lectura sin conexión</string>
+  <string name="settingsOfflineImagesTitle">Descargar imágenes para leer sin conexión</string>
+  <string name="settingsOfflineImagesSubtitle">Tras cada sincronización, guarda las imágenes de tus artículos sin leer más recientes. Para guardar también los artículos completos, activa «Descargar artículos completos» en Servicios y sincronización.</string>
+  <string name="settingsOfflineWifiOnlyTitle">Solo con Wi-Fi</string>
+  <string name="settingsOfflineWifiOnlySubtitle">No descarga imágenes con datos móviles</string>
+  <string name="settingsImageCacheTitle">Imágenes guardadas</string>
+  <string name="settingsImageCacheSubtitle">%1$s usados de %2$s</string>
+  <string name="settingsImageCacheClear">Borrar</string>
 </resources>

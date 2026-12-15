@@ -19,6 +19,7 @@ package dev.sasikanth.rss.reader.posts
 
 import dev.sasikanth.rss.reader.di.scopes.AppScope
 import dev.sasikanth.rss.reader.initializers.Initializer
+import dev.sasikanth.rss.reader.offline.OfflineImageDownloaderInitializer
 import me.tatarka.inject.annotations.IntoSet
 import me.tatarka.inject.annotations.Provides
 
@@ -34,4 +35,11 @@ interface PostsComponent {
   @IntoSet
   fun providesSearchIndexBackfillInitializer(bind: SearchIndexBackfillInitializer): Initializer =
     bind
+
+  @Provides
+  @AppScope
+  @IntoSet
+  fun providesOfflineImageDownloaderInitializer(
+    bind: OfflineImageDownloaderInitializer
+  ): Initializer = bind
 }

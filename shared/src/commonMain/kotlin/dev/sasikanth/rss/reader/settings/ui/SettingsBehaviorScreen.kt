@@ -68,6 +68,7 @@ import dev.sasikanth.rss.reader.settings.ui.items.DefaultSourceSettingItem
 import dev.sasikanth.rss.reader.settings.ui.items.MarkAsReadOnSettingItem
 import dev.sasikanth.rss.reader.settings.ui.items.OpmlFeedSelectionSheet
 import dev.sasikanth.rss.reader.settings.ui.items.PostsDeletionPeriodSettingItem
+import dev.sasikanth.rss.reader.settings.ui.items.SettingItem
 import dev.sasikanth.rss.reader.ui.AppTheme
 import dev.sasikanth.rss.reader.ui.FloatingEnterEffectSpec
 import dev.sasikanth.rss.reader.ui.FloatingExitEffectSpec
@@ -95,9 +96,17 @@ import twine.shared.generated.resources.settingsFullWidthImagesSubtitle
 import twine.shared.generated.resources.settingsFullWidthImagesTitle
 import twine.shared.generated.resources.settingsHeaderBehaviour
 import twine.shared.generated.resources.settingsHeaderGesturesAndMedia
+import twine.shared.generated.resources.settingsHeaderOffline
 import twine.shared.generated.resources.settingsHeaderReadingAndBrowsing
+import twine.shared.generated.resources.settingsImageCacheClear
+import twine.shared.generated.resources.settingsImageCacheSubtitle
+import twine.shared.generated.resources.settingsImageCacheTitle
 import twine.shared.generated.resources.settingsInlineVideosSubtitle
 import twine.shared.generated.resources.settingsInlineVideosTitle
+import twine.shared.generated.resources.settingsOfflineImagesSubtitle
+import twine.shared.generated.resources.settingsOfflineImagesTitle
+import twine.shared.generated.resources.settingsOfflineWifiOnlySubtitle
+import twine.shared.generated.resources.settingsOfflineWifiOnlyTitle
 import twine.shared.generated.resources.settingsShowReaderViewSubtitle
 import twine.shared.generated.resources.settingsShowReaderViewTitle
 import twine.shared.generated.resources.settingsUpgradeToPremium
@@ -315,6 +324,48 @@ private fun SettingsBehaviorContent(
           )
         }
 
+        item { SubHeader(text = stringResource(Res.string.settingsHeaderOffline)) }
+
+        item {
+          SettingsSwitchItem(
+            title = stringResource(Res.string.settingsOfflineImagesTitle),
+            subtitle = stringResource(Res.string.settingsOfflineImagesSubtitle),
+            checked = state.offlineImages,
+            onValueChanged = { newValue -> dispatch(SettingsEvent.ToggleOfflineImages(newValue)) },
+          )
+        }
+
+        item {
+          SettingsSwitchItem(
+            title = stringResource(Res.string.settingsOfflineWifiOnlyTitle),
+            subtitle = stringResource(Res.string.settingsOfflineWifiOnlySubtitle),
+            checked = state.offlineWifiOnly,
+            onValueChanged = { newValue -> dispatch(SettingsEvent.ToggleOfflineWifiOnly(newValue)) },
+          )
+        }
+
+        item {
+          LaunchedEffect(Unit) { dispatch(SettingsEvent.RefreshImageCacheSize) }
+          SettingItem(
+            title = stringResource(Res.string.settingsImageCacheTitle),
+            subtitle =
+              stringResource(
+                Res.string.settingsImageCacheSubtitle,
+                formatByteSize(state.imageCacheSizeBytes),
+                formatByteSize(state.imageCacheMaxSizeBytes),
+              ),
+            action = {
+              TextButton(onClick = { dispatch(SettingsEvent.ClearImageCache) }) {
+                Text(
+                  text = stringResource(Res.string.settingsImageCacheClear),
+                  color = AppTheme.colorScheme.error,
+                )
+              }
+            },
+            onClick = { dispatch(SettingsEvent.RefreshImageCacheSize) },
+          )
+        }
+
         item { SubHeader(text = stringResource(Res.string.settingsHeaderBehaviour)) }
 
         item {
@@ -391,5 +442,15 @@ private fun SettingsBehaviorPreview() {
       goBack = {},
       openBlockedWords = {},
     )
+  }
+}
+
+private fun formatByteSize(bytes: Long): String {
+  val megabytes = bytes / (1024.0 * 1024.0)
+  return if (megabytes >= 1024.0) {
+    val tenthsOfGigabyte = (megabytes / 1024.0 * 10).toLong()
+    "${tenthsOfGigabyte / 10},${tenthsOfGigabyte % 10} GB"
+  } else {
+    "${megabytes.toLong()} MB"
   }
 }

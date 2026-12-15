@@ -57,7 +57,9 @@ import dev.sasikanth.rss.reader.data.sync.auth.OAuthManager
 import dev.sasikanth.rss.reader.notifications.Notifier
 import dev.sasikanth.rss.reader.utils.Constants
 import kotlin.time.Instant
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.IO
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -70,6 +72,7 @@ import kotlinx.coroutines.flow.launchIn
 import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import me.tatarka.inject.annotations.Inject
 
 @OptIn(ExperimentalCoroutinesApi::class)
@@ -256,6 +259,13 @@ class SettingsViewModel(
       }
       .launchIn(viewModelScope)
 
+    combine(settingsRepository.offlineImages, settingsRepository.offlineWifiOnly) {
+        offlineImages,
+        offlineWifiOnly ->
+        _state.update { it.copy(offlineImages = offlineImages, offlineWifiOnly = offlineWifiOnly) }
+      }
+      .launchIn(viewModelScope)
+
     syncCoordinator.syncState
       .onEach { syncState ->
         _state.update {
@@ -340,6 +350,12 @@ class SettingsViewModel(
         viewModelScope.launch { settingsRepository.toggleFullWidthImages(event.value) }
       is SettingsEvent.ToggleInlineVideos ->
         viewModelScope.launch { settingsRepository.toggleInlineVideos(event.value) }
+      is SettingsEvent.ToggleOfflineImages ->
+        viewModelScope.launch { settingsRepository.toggleOfflineImages(event.value) }
+      is SettingsEvent.ToggleOfflineWifiOnly ->
+        viewModelScope.launch { settingsRepository.toggleOfflineWifiOnly(event.value) }
+      SettingsEvent.RefreshImageCacheSize -> refreshImageCacheSize()
+      SettingsEvent.ClearImageCache -> clearImageCache()
       is SettingsEvent.ToggleNotifications -> toggleNotifications(event.value)
       is SettingsEvent.ToggleGroupByFeedNotifications -> toggleGroupByFeedNotifications(event.value)
       is SettingsEvent.ToggleDownloadFullContent -> toggleDownloadFullContent(event.value)
@@ -384,6 +400,25 @@ class SettingsViewModel(
       }
 
       opmlManager.import(feedsToImport)
+    }
+  }
+
+  private fun refreshImageCacheSize() {
+    viewModelScope.launch {
+      val diskCache = imageLoader.diskCache
+      val (size, maxSize) =
+        withContext(Dispatchers.IO) { (diskCache?.size ?: 0L) to (diskCache?.maxSize ?: 0L) }
+      _state.update { it.copy(imageCacheSizeBytes = size, imageCacheMaxSizeBytes = maxSize) }
+    }
+  }
+
+  private fun clearImageCache() {
+    viewModelScope.launch {
+      withContext(Dispatchers.IO) {
+        imageLoader.diskCache?.clear()
+        imageLoader.memoryCache?.clear()
+      }
+      refreshImageCacheSize()
     }
   }
 
