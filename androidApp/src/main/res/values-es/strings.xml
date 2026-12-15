@@ -1,0 +1,43 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  ~ Copyright 2026 Sasikanth Miriyampalli
+  ~
+  ~ Licensed under the GPL, Version 3.0 (the "License");
+  ~ you may not use this file except in compliance with the License.
+  ~ You may obtain a copy of the License at
+  ~
+  ~     https://www.gnu.org/licenses/gpl-3.0.en.html
+  ~
+  ~ Unless required by applicable law or agreed to in writing, software
+  ~ distributed under the License is distributed on an "AS IS" BASIS,
+  ~ WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+  ~ See the License for the specific language governing permissions and
+  ~ limitations under the License.
+  ~
+  -->
+<resources>
+    <string name="month_jan">ene</string>
+    <string name="month_feb">feb</string>
+    <string name="month_mar">mar</string>
+    <string name="month_apr">abr</string>
+    <string name="month_may">may</string>
+    <string name="month_jun">jun</string>
+    <string name="month_jul">jul</string>
+    <string name="month_aug">ago</string>
+    <string name="month_sep">sept</string>
+    <string name="month_oct">oct</string>
+    <string name="month_nov">nov</string>
+    <string name="month_dec">dic</string>
+
+    <plurals name="notification_new_articles_title">
+      <item quantity="one">Hoy tienes un artículo sin leer</item>
+      <item quantity="many">Hoy tienes %1$d artículos sin leer</item>
+      <item quantity="other">Hoy tienes %1$d artículos sin leer</item>
+    </plurals>
+    <plurals name="notification_new_articles_per_feed_title">
+      <item quantity="one">%1$s: 1 artículo nuevo</item>
+      <item quantity="many">%1$s: %2$d artículos nuevos</item>
+      <item quantity="other">%1$s: %2$d artículos nuevos</item>
+    </plurals>
+    <string name="notification_new_articles_content">Mira las novedades de tus fuentes.</string>
+</resources>
