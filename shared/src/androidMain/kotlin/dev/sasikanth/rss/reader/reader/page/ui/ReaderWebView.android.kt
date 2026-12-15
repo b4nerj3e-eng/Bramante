@@ -29,6 +29,8 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.viewinterop.AndroidView
 import dev.sasikanth.rss.reader.reader.ui.LocalReaderScrollReporter
 
@@ -38,6 +40,7 @@ internal actual val isReaderWebViewSupported: Boolean = true
 @Composable
 internal actual fun ReaderWebView(url: String, onDoubleTap: () -> Unit, modifier: Modifier) {
   val currentOnDoubleTap by rememberUpdatedState(onDoubleTap)
+  val hapticFeedback = LocalHapticFeedback.current
   val currentScrollReporter by rememberUpdatedState(LocalReaderScrollReporter.current)
 
   AndroidView(
@@ -72,6 +75,7 @@ internal actual fun ReaderWebView(url: String, onDoubleTap: () -> Unit, modifier
             context,
             object : GestureDetector.SimpleOnGestureListener() {
               override fun onDoubleTap(e: MotionEvent): Boolean {
+                hapticFeedback.performHapticFeedback(HapticFeedbackType.LongPress)
                 currentOnDoubleTap()
                 return true
               }
