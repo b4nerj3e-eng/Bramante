@@ -408,7 +408,8 @@ private fun SafeMarkdownTextWithInlineImages(
         }
         CompositionLocalProvider(
           LocalImageSharedElementScopeKey provides
-            "${LocalImageSharedElementScopeKey.current}:${range.start}"
+            "${LocalImageSharedElementScopeKey.current}:${range.start}",
+          LocalMarkdownImageBleed provides LocalMarkdownBlockImageBleed.current,
         ) {
           if (sourceContent != null && range.imageNode != null) {
             components.image(MarkdownComponentModel(sourceContent, range.imageNode, typography))

@@ -44,7 +44,6 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import dev.sasikanth.rss.reader.core.model.local.ResolvedPost
 import dev.sasikanth.rss.reader.core.model.local.ThemeVariant
-import dev.sasikanth.rss.reader.core.network.utils.UrlUtils
 import dev.sasikanth.rss.reader.home.ui.FeaturedImage
 import dev.sasikanth.rss.reader.home.ui.PostActionBar
 import dev.sasikanth.rss.reader.home.ui.featuredImageMemoryCacheKey
@@ -86,12 +85,12 @@ internal fun PostHeader(
     val postImage = readerPost.imageUrl
 
     if (!postImage.isNullOrBlank()) {
-      val unlockAspectRatio = UrlUtils.isUnconstrainedMedia(postImage)
+      val unlockAspectRatio = true
       val sharedElementKey = "header:${readerPost.id}:$postImage"
       val memoryCacheKey = featuredImageMemoryCacheKey(postImage, unlockAspectRatio)
-      val sourceCornerRadiusDp = if (unlockAspectRatio) 8f else 28f
-      val sourceAspectRatio = if (unlockAspectRatio) 0f else 16f / 9f
-      val ownCornerRadius = if (unlockAspectRatio) 8.dp else 28.dp
+      val sourceCornerRadiusDp = 0f
+      val sourceAspectRatio = 0f
+      val ownCornerRadius = 0.dp
       val peerCornerRadius =
         LocalPostSharedTransitionState.current?.sourceImageCornerRadiusFor(readerPost.id) ?: 16.dp
       val imageTransition =
@@ -104,7 +103,7 @@ internal fun PostHeader(
 
       Box(
         modifier =
-          Modifier.padding(horizontal = 16.dp)
+          Modifier.fillMaxWidth()
             .align(Alignment.CenterHorizontally)
             .then(imageTransition.modifier)
             .clickable {

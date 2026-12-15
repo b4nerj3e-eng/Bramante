@@ -82,6 +82,7 @@ import dev.sasikanth.rss.reader.core.model.local.ThemeVariant
 import dev.sasikanth.rss.reader.home.ui.PostMetadataConfig
 import dev.sasikanth.rss.reader.markdown.CoilMarkdownTransformer
 import dev.sasikanth.rss.reader.markdown.LocalMarkdownAnnotatorSettings
+import dev.sasikanth.rss.reader.markdown.LocalMarkdownBlockImageBleed
 import dev.sasikanth.rss.reader.markdown.LocalMarkdownTextColorProducer
 import dev.sasikanth.rss.reader.markdown.LocalOnVideoClick
 import dev.sasikanth.rss.reader.markdown.LocalReaderContentWidth
@@ -472,7 +473,9 @@ internal fun LazyListScope.readerMarkdownItems(
     contentType = { it.type.name },
   ) { node ->
     CompositionLocalProvider(
-      LocalImageSharedElementScopeKey provides "$postId:${node.markdownNodeKey()}"
+      LocalImageSharedElementScopeKey provides "$postId:${node.markdownNodeKey()}",
+      LocalMarkdownBlockImageBleed provides
+        if (node.type == MarkdownElementTypes.PARAGRAPH) horizontalPadding else 0.dp,
     ) {
       Box(modifier = Modifier.padding(horizontal = horizontalPadding).then(itemModifier)) {
         MarkdownElement(
