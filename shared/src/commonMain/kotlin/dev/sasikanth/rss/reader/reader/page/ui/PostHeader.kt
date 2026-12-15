@@ -18,6 +18,7 @@
 package dev.sasikanth.rss.reader.reader.page.ui
 
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
@@ -89,6 +90,7 @@ internal fun PostHeader(
 
     if (!postImage.isNullOrBlank()) {
       val fullWidthImages = LocalReaderPreferences.current.fullWidthImages
+      val onMediaLongPress = LocalOnMediaLongPress.current
       val unlockAspectRatio = fullWidthImages || UrlUtils.isUnconstrainedMedia(postImage)
       val sharedElementKey = "header:${readerPost.id}:$postImage"
       val memoryCacheKey = featuredImageMemoryCacheKey(postImage, unlockAspectRatio)
@@ -117,7 +119,9 @@ internal fun PostHeader(
             )
             .align(Alignment.CenterHorizontally)
             .then(imageTransition.modifier)
-            .clickable {
+            .combinedClickable(
+              onLongClick = onMediaLongPress?.let { { it(ReaderMedia.Image(postImage)) } }
+            ) {
               onImageClick(
                 ImageClickEvent(
                   imageUrl = postImage,

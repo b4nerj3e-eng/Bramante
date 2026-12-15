@@ -40,13 +40,16 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ColorProducer
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.TextLinkStyles
 import androidx.compose.ui.text.font.FontWeight
@@ -162,6 +165,17 @@ internal fun ReaderPage(
   val authors by pageViewModel.authors.collectAsStateWithLifecycle()
   val readerPreferences by pageViewModel.readerPreferences.collectAsStateWithLifecycle()
   val showWebView by pageViewModel.showWebView.collectAsStateWithLifecycle()
+  var mediaMenu by remember { mutableStateOf<ReaderMedia?>(null) }
+  val mediaHapticFeedback = LocalHapticFeedback.current
+  val onMediaLongPress: (ReaderMedia) -> Unit =
+    remember(mediaHapticFeedback) {
+      { media ->
+        mediaHapticFeedback.performHapticFeedback(HapticFeedbackType.LongPress)
+        mediaMenu = media
+      }
+    }
+
+  mediaMenu?.let { media -> ReaderMediaMenu(media = media, onDismiss = { mediaMenu = null }) }
 
   val linkHandler = LocalLinkHandler.current
   val coroutineScope = rememberCoroutineScope()
@@ -194,6 +208,7 @@ internal fun ReaderPage(
     onImageClick = onImageClick,
     onVideoClick = onVideoClick,
     readerPreferences = readerPreferences,
+    onMediaLongPress = onMediaLongPress,
   ) { updateContentWidth ->
     Box(modifier = modifier.clipToBounds()) {
       when (contentType) {
@@ -308,6 +323,7 @@ internal fun ProvideReaderMarkdownLocals(
   onImageClick: (ImageClickEvent) -> Unit,
   onVideoClick: (MarkdownVideo) -> Unit = {},
   readerPreferences: ReaderPreferences = ReaderPreferences(),
+  onMediaLongPress: ((ReaderMedia) -> Unit)? = null,
   content: @Composable (updateContentWidth: (Dp) -> Unit) -> Unit,
 ) {
   val shouldBlockImage = LocalBlockImage.current
@@ -409,6 +425,7 @@ internal fun ProvideReaderMarkdownLocals(
         LocalMarkdownTextColorProducer provides markdownTextColorProducer,
         LocalReaderContentWidth provides readerContentWidthProvider,
         LocalReaderPreferences provides readerPreferences,
+        LocalOnMediaLongPress provides onMediaLongPress,
       ) {
         content(updateContentWidth)
       }

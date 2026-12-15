@@ -19,6 +19,7 @@ package dev.sasikanth.rss.reader.platform
 
 import android.Manifest
 import android.content.ContentValues
+import android.content.Intent
 import android.content.pm.PackageManager
 import android.media.MediaScannerConnection
 import android.os.Build
@@ -26,6 +27,7 @@ import android.os.Environment
 import android.provider.MediaStore
 import androidx.activity.ComponentActivity
 import androidx.core.content.ContextCompat
+import androidx.core.content.FileProvider
 import dev.sasikanth.rss.reader.di.scopes.ActivityScope
 import dev.sasikanth.rss.reader.util.DispatchersProvider
 import java.io.File
@@ -50,6 +52,34 @@ class AndroidImageDownloader(
         saveLegacy(payload)
       }
     }
+  }
+
+  override suspend fun share(imageUrl: String): Boolean {
+    val payload = imageDataFetcher.fetch(imageUrl) ?: return false
+
+    val uri =
+      withContext(dispatchersProvider.io) {
+        runCatching {
+            val directory = File(activity.cacheDir, SHARED_IMAGES_DIRECTORY).apply { mkdirs() }
+            directory.listFiles()?.forEach { it.delete() }
+            val file = File(directory, payload.fileName)
+            file.writeBytes(payload.bytes)
+            FileProvider.getUriForFile(
+              activity,
+              "${activity.packageName}.bramante.fileprovider",
+              file,
+            )
+          }
+          .getOrNull()
+      } ?: return false
+
+    val sendIntent =
+      Intent(Intent.ACTION_SEND).apply {
+        type = payload.mimeType
+        putExtra(Intent.EXTRA_STREAM, uri)
+        addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+      }
+    return runCatching { activity.startActivity(Intent.createChooser(sendIntent, null)) }.isSuccess
   }
 
   private fun saveWithMediaStore(payload: ImagePayload): ImageDownloadResult {
@@ -125,3 +155,5 @@ class AndroidImageDownloader(
     return candidate
   }
 }
+
+private const val SHARED_IMAGES_DIRECTORY = "shared_images"

@@ -19,7 +19,7 @@ package dev.sasikanth.rss.reader.markdown
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
@@ -56,6 +56,8 @@ import androidx.compose.ui.unit.dp
 import dev.sasikanth.rss.reader.components.image.AsyncImage
 import dev.sasikanth.rss.reader.core.network.utils.UrlUtils
 import dev.sasikanth.rss.reader.reader.page.LocalReaderPreferences
+import dev.sasikanth.rss.reader.reader.page.ui.LocalOnMediaLongPress
+import dev.sasikanth.rss.reader.reader.page.ui.ReaderMedia
 import dev.sasikanth.rss.reader.resources.icons.Play
 import dev.sasikanth.rss.reader.resources.icons.TwineIcons
 import dev.sasikanth.rss.reader.ui.SmoothRoundedCornerShape
@@ -123,6 +125,7 @@ internal fun ReaderMarkdownVideoCard(
     }
   val providerLabel = remember(video.src) { UrlUtils.videoProviderName(video.src) ?: "Video" }
   val inlineVideos = LocalReaderPreferences.current.inlineVideos
+  val onMediaLongPress = LocalOnMediaLongPress.current
   val canPlayInline =
     remember(video.src, inlineVideos) { inlineVideos && canPlayVideoInline(video.src) }
   var playInline by remember(video.src) { mutableStateOf(false) }
@@ -145,7 +148,10 @@ internal fun ReaderMarkdownVideoCard(
       modifier =
         cardModifier
           .semantics { role = Role.Button }
-          .clickable(onClickLabel = video.title ?: watchLabel) {
+          .combinedClickable(
+            onClickLabel = video.title ?: watchLabel,
+            onLongClick = onMediaLongPress?.let { { it(ReaderMedia.Video(video.src)) } },
+          ) {
             if (canPlayInline) {
               playInline = true
             } else {

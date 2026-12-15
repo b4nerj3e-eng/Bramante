@@ -40,6 +40,9 @@ enum class ImageDownloadResult {
 
 interface ImageDownloader {
   suspend fun download(imageUrl: String): ImageDownloadResult
+
+  /** Shares the image file itself. Returns false when the platform can't share image files. */
+  suspend fun share(imageUrl: String): Boolean = false
 }
 
 val LocalImageDownloader = staticCompositionLocalOf<ImageDownloader> { NoopImageDownloader }

@@ -766,4 +766,10 @@
   <string name="settingsFullWidthImagesSubtitle">Show article images uncropped and edge to edge</string>
   <string name="settingsInlineVideosTitle">Play videos in the article</string>
   <string name="settingsInlineVideosSubtitle">Play YouTube videos inside the article instead of opening another app</string>
+  <string name="mediaMenuShareImage">Share image</string>
+  <string name="mediaMenuShareLink">Share link</string>
+  <string name="mediaMenuCopyLink">Copy link</string>
+  <string name="mediaMenuLinkCopied">Link copied</string>
+  <string name="mediaMenuOpenYouTube">Open in YouTube</string>
+  <string name="mediaMenuOpenVideo">Open in another app</string>
 </resources>

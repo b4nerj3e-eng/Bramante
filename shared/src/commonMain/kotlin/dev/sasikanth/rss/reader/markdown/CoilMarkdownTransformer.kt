@@ -19,7 +19,7 @@ package dev.sasikanth.rss.reader.markdown
 
 import androidx.compose.animation.EnterExitState
 import androidx.compose.animation.core.animateDp
-import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -47,6 +47,8 @@ import coil3.size.Dimension
 import com.mikepenz.markdown.model.ImageData
 import com.mikepenz.markdown.model.ImageTransformer
 import dev.sasikanth.rss.reader.reader.page.LocalReaderPreferences
+import dev.sasikanth.rss.reader.reader.page.ui.LocalOnMediaLongPress
+import dev.sasikanth.rss.reader.reader.page.ui.ReaderMedia
 import dev.sasikanth.rss.reader.reader.ui.ImageClickEvent
 import dev.sasikanth.rss.reader.reader.ui.LocalOnImageClick
 import dev.sasikanth.rss.reader.ui.AnimatedRoundedRectShape
@@ -114,6 +116,7 @@ object CoilMarkdownTransformer : ImageTransformer {
           .build()
       }
 
+    val onMediaLongPress = LocalOnMediaLongPress.current
     val scopeKey = LocalImageSharedElementScopeKey.current
     val sharedElementKey = if (scopeKey != null) "$scopeKey:$link" else link
     val fullWidthImages = LocalReaderPreferences.current.fullWidthImages
@@ -169,7 +172,9 @@ object CoilMarkdownTransformer : ImageTransformer {
             .then(if (fullWidthImages) Modifier.fillMaxWidth() else Modifier)
             .then(sharedElementModifier)
             .then(clipModifier)
-            .clickable {
+            .combinedClickable(
+              onLongClick = onMediaLongPress?.let { { it(ReaderMedia.Image(link)) } }
+            ) {
               val intrinsic = painter.intrinsicSize
               val sourceAspectRatio =
                 if (intrinsic.isSpecified && intrinsic.width > 0f && intrinsic.height > 0f) {

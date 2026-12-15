@@ -20,7 +20,7 @@ package dev.sasikanth.rss.reader.reader.page.ui
 import androidx.compose.animation.animateContentSize
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -227,6 +227,10 @@ internal fun VideoReaderPage(
                 clipModifier = imageTransition.clipModifier,
                 overlayChromeModifier = heroOverlayChromeModifier,
                 fallbackPlaceholderUrl = readerPost.imageUrl,
+                onLongClick =
+                  LocalOnMediaLongPress.current?.let { onMediaLongPress ->
+                    { onMediaLongPress(ReaderMedia.Video(contentType.videoUrl)) }
+                  },
               )
             }
           }
@@ -319,6 +323,7 @@ private fun VideoHeroSurface(
   clipModifier: Modifier = Modifier.clip(VideoHeroShape),
   overlayChromeModifier: Modifier = Modifier,
   fallbackPlaceholderUrl: String? = null,
+  onLongClick: (() -> Unit)? = null,
 ) {
   val watchLabel = stringResource(Res.string.cdWatchVideo)
   val shouldBlockImage = LocalBlockImage.current
@@ -346,7 +351,7 @@ private fun VideoHeroSurface(
         .then(clipModifier)
         .background(Color.Black)
         .semantics { role = Role.Button }
-        .clickable(onClickLabel = watchLabel, onClick = onClick)
+        .combinedClickable(onClickLabel = watchLabel, onLongClick = onLongClick, onClick = onClick)
   ) {
     if (!thumbnailUrl.isNullOrBlank() && !shouldBlockImage) {
       AsyncImage(
