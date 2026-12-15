@@ -51,7 +51,7 @@ android {
   namespace = "dev.sasikanth.rss.reader"
 
   defaultConfig {
-    applicationId = "dev.sasikanth.rss.reader"
+    applicationId = "dev.bramante.reader"
     minSdk = libs.versions.android.sdk.min.get().toInt()
     targetSdk = libs.versions.android.sdk.target.get().toInt()
 
@@ -88,6 +88,15 @@ android {
   compileOptions { isCoreLibraryDesugaringEnabled = true }
 
   signingConfigs {
+    val bramanteKeystore = System.getenv("BRAMANTE_KEYSTORE_FILE")
+    if (!bramanteKeystore.isNullOrBlank()) {
+      create("bramante") {
+        storeFile = file(bramanteKeystore)
+        storePassword = System.getenv("BRAMANTE_KEYSTORE_PASSWORD")
+        keyAlias = "bramante"
+        keyPassword = System.getenv("BRAMANTE_KEYSTORE_PASSWORD")
+      }
+    }
     create("release") {
       storeFile = file("$rootDir/release/reader.jks")
       storePassword = "${project.properties["READER_KEYSTORE_PASSWORD"]}"
@@ -100,7 +109,13 @@ android {
     release {
       isMinifyEnabled = true
       isShrinkResources = true
-      signingConfig = signingConfigs.getByName("release")
+      signingConfig =
+        signingConfigs.findByName("bramante")
+          ?: if (project.properties["READER_KEYSTORE_PASSWORD"] != null) {
+            signingConfigs.getByName("release")
+          } else {
+            signingConfigs.getByName("debug")
+          }
 
       proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
     }
@@ -139,7 +154,11 @@ android {
 
 bugsnag {
   variantFilter {
-    if (name.contains("debug", ignoreCase = true) || name.contains("staging", ignoreCase = true)) {
+    if (
+      name.contains("debug", ignoreCase = true) ||
+        name.contains("staging", ignoreCase = true) ||
+        name.contains("foss", ignoreCase = true)
+    ) {
       setEnabled(false)
     }
   }
