@@ -87,10 +87,17 @@ import twine.shared.generated.resources.settingsBrowserTypeSubtitle
 import twine.shared.generated.resources.settingsBrowserTypeTitle
 import twine.shared.generated.resources.settingsConfirmMarkAllAsReadSubtitle
 import twine.shared.generated.resources.settingsConfirmMarkAllAsReadTitle
+import twine.shared.generated.resources.settingsDoubleTapWebViewSubtitle
+import twine.shared.generated.resources.settingsDoubleTapWebViewTitle
 import twine.shared.generated.resources.settingsFeaturesAndBehaviors
 import twine.shared.generated.resources.settingsFreeFeedLimitReached
+import twine.shared.generated.resources.settingsFullWidthImagesSubtitle
+import twine.shared.generated.resources.settingsFullWidthImagesTitle
 import twine.shared.generated.resources.settingsHeaderBehaviour
+import twine.shared.generated.resources.settingsHeaderGesturesAndMedia
 import twine.shared.generated.resources.settingsHeaderReadingAndBrowsing
+import twine.shared.generated.resources.settingsInlineVideosSubtitle
+import twine.shared.generated.resources.settingsInlineVideosTitle
 import twine.shared.generated.resources.settingsShowReaderViewSubtitle
 import twine.shared.generated.resources.settingsShowReaderViewTitle
 import twine.shared.generated.resources.settingsUpgradeToPremium
@@ -275,6 +282,37 @@ private fun SettingsBehaviorContent(
               },
             )
           }
+        }
+
+        item { SubHeader(text = stringResource(Res.string.settingsHeaderGesturesAndMedia)) }
+
+        item {
+          SettingsSwitchItem(
+            title = stringResource(Res.string.settingsDoubleTapWebViewTitle),
+            subtitle = stringResource(Res.string.settingsDoubleTapWebViewSubtitle),
+            checked = state.doubleTapWebView,
+            onValueChanged = { newValue ->
+              dispatch(SettingsEvent.ToggleDoubleTapWebView(newValue))
+            },
+          )
+        }
+
+        item {
+          SettingsSwitchItem(
+            title = stringResource(Res.string.settingsFullWidthImagesTitle),
+            subtitle = stringResource(Res.string.settingsFullWidthImagesSubtitle),
+            checked = state.fullWidthImages,
+            onValueChanged = { newValue -> dispatch(SettingsEvent.ToggleFullWidthImages(newValue)) },
+          )
+        }
+
+        item {
+          SettingsSwitchItem(
+            title = stringResource(Res.string.settingsInlineVideosTitle),
+            subtitle = stringResource(Res.string.settingsInlineVideosSubtitle),
+            checked = state.inlineVideos,
+            onValueChanged = { newValue -> dispatch(SettingsEvent.ToggleInlineVideos(newValue)) },
+          )
         }
 
         item { SubHeader(text = stringResource(Res.string.settingsHeaderBehaviour)) }

@@ -241,6 +241,21 @@ class SettingsViewModel(
       }
       .launchIn(viewModelScope)
 
+    combine(
+        settingsRepository.doubleTapWebView,
+        settingsRepository.fullWidthImages,
+        settingsRepository.inlineVideos,
+      ) { doubleTapWebView, fullWidthImages, inlineVideos ->
+        _state.update {
+          it.copy(
+            doubleTapWebView = doubleTapWebView,
+            fullWidthImages = fullWidthImages,
+            inlineVideos = inlineVideos,
+          )
+        }
+      }
+      .launchIn(viewModelScope)
+
     syncCoordinator.syncState
       .onEach { syncState ->
         _state.update {
@@ -319,6 +334,12 @@ class SettingsViewModel(
       }
       is SettingsEvent.ChangeHomeViewMode -> changeHomeViewMode(event.homeViewMode)
       is SettingsEvent.ToggleBlockImages -> toggleBlockImages(event.value)
+      is SettingsEvent.ToggleDoubleTapWebView ->
+        viewModelScope.launch { settingsRepository.toggleDoubleTapWebView(event.value) }
+      is SettingsEvent.ToggleFullWidthImages ->
+        viewModelScope.launch { settingsRepository.toggleFullWidthImages(event.value) }
+      is SettingsEvent.ToggleInlineVideos ->
+        viewModelScope.launch { settingsRepository.toggleInlineVideos(event.value) }
       is SettingsEvent.ToggleNotifications -> toggleNotifications(event.value)
       is SettingsEvent.ToggleGroupByFeedNotifications -> toggleGroupByFeedNotifications(event.value)
       is SettingsEvent.ToggleDownloadFullContent -> toggleDownloadFullContent(event.value)

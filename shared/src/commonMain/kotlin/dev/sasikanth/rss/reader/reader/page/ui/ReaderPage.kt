@@ -92,7 +92,9 @@ import dev.sasikanth.rss.reader.media.PlaybackState
 import dev.sasikanth.rss.reader.platform.LocalLinkHandler
 import dev.sasikanth.rss.reader.reader.ReaderContentType
 import dev.sasikanth.rss.reader.reader.ReaderScreenArgs
+import dev.sasikanth.rss.reader.reader.page.LocalReaderPreferences
 import dev.sasikanth.rss.reader.reader.page.ReaderPageViewModel
+import dev.sasikanth.rss.reader.reader.page.ReaderPreferences
 import dev.sasikanth.rss.reader.reader.page.ReaderProcessingProgress
 import dev.sasikanth.rss.reader.reader.ui.ImageClickEvent
 import dev.sasikanth.rss.reader.reader.ui.LocalOnImageClick
@@ -158,6 +160,8 @@ internal fun ReaderPage(
   val resolvedCoverArtUrl by pageViewModel.resolvedCoverArtUrl.collectAsStateWithLifecycle()
   val chapters by pageViewModel.chapters.collectAsStateWithLifecycle()
   val authors by pageViewModel.authors.collectAsStateWithLifecycle()
+  val readerPreferences by pageViewModel.readerPreferences.collectAsStateWithLifecycle()
+  val showWebView by pageViewModel.showWebView.collectAsStateWithLifecycle()
 
   val linkHandler = LocalLinkHandler.current
   val coroutineScope = rememberCoroutineScope()
@@ -189,9 +193,17 @@ internal fun ReaderPage(
     markdownComponents = markdownComponents,
     onImageClick = onImageClick,
     onVideoClick = onVideoClick,
+    readerPreferences = readerPreferences,
   ) { updateContentWidth ->
     Box(modifier = modifier.clipToBounds()) {
       when (contentType) {
+        ReaderContentType.Article if showWebView -> {
+          ReaderWebView(
+            url = readerPost.link,
+            onDoubleTap = pageViewModel::toggleWebView,
+            modifier = Modifier.fillMaxSize().padding(contentPaddingValues),
+          )
+        }
         ReaderContentType.Article -> {
           ArticleReaderPage(
             modifier = Modifier.fillMaxSize(),
@@ -215,7 +227,18 @@ internal fun ReaderPage(
             authors = authors,
             sharedElementScope = sharedElementScope,
             onBackdropVisibilityProviderChanged = onBackdropVisibilityProviderChanged,
-            onDoubleTap = pageViewModel::toggleFullArticleForFeed,
+            onDoubleTap =
+              if (readerPreferences.doubleTapWebView && pageViewModel.canShowWebView) {
+                pageViewModel::toggleWebView
+              } else {
+                null
+              },
+            onTitleClick =
+              if (pageViewModel.canShowWebView) {
+                pageViewModel::openWebView
+              } else {
+                null
+              },
           )
         }
         is ReaderContentType.Podcast -> {
@@ -284,6 +307,7 @@ internal fun ProvideReaderMarkdownLocals(
   markdownComponents: MarkdownComponents,
   onImageClick: (ImageClickEvent) -> Unit,
   onVideoClick: (MarkdownVideo) -> Unit = {},
+  readerPreferences: ReaderPreferences = ReaderPreferences(),
   content: @Composable (updateContentWidth: (Dp) -> Unit) -> Unit,
 ) {
   val shouldBlockImage = LocalBlockImage.current
@@ -384,6 +408,7 @@ internal fun ProvideReaderMarkdownLocals(
         LocalMarkdownAnnotatorSettings provides annotatorSettings,
         LocalMarkdownTextColorProducer provides markdownTextColorProducer,
         LocalReaderContentWidth provides readerContentWidthProvider,
+        LocalReaderPreferences provides readerPreferences,
       ) {
         content(updateContentWidth)
       }

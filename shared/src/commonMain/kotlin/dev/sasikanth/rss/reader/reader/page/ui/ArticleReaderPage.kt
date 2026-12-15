@@ -17,7 +17,6 @@
 
 package dev.sasikanth.rss.reader.reader.page.ui
 
-import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -36,7 +35,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
-import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.style.TextAlign
@@ -86,9 +84,21 @@ internal fun ArticleReaderPage(
   sharedElementScope: PostSharedElementScope? = null,
   onBackdropVisibilityProviderChanged: ((() -> Float)?) -> Unit = {},
   onDoubleTap: (() -> Unit)? = null,
+  onTitleClick: (() -> Unit)? = null,
 ) {
   val listState = rememberLazyListState()
   val hapticFeedback = LocalHapticFeedback.current
+  val doubleTapModifier =
+    remember(onDoubleTap, hapticFeedback) {
+      if (onDoubleTap != null) {
+        Modifier.readerDoubleTap {
+          hapticFeedback.performHapticFeedback(HapticFeedbackType.LongPress)
+          onDoubleTap()
+        }
+      } else {
+        Modifier
+      }
+    }
   val fadeDistancePx = with(LocalDensity.current) { READER_BACKDROP_SCROLL_FADE_DISTANCE.toPx() }
   val backdropVisibilityProvider =
     remember(listState, fadeDistancePx) {
@@ -118,20 +128,7 @@ internal fun ArticleReaderPage(
     modifier =
       modifier
         .fillMaxSize()
-        .then(
-          if (onDoubleTap != null) {
-            Modifier.pointerInput(onDoubleTap) {
-              detectTapGestures(
-                onDoubleTap = {
-                  hapticFeedback.performHapticFeedback(HapticFeedbackType.LongPress)
-                  onDoubleTap()
-                }
-              )
-            }
-          } else {
-            Modifier
-          }
-        )
+        .then(doubleTapModifier)
         .readerContentWidthAndScrims(
           listState = listState,
           topPadding = topPadding,
@@ -158,6 +155,7 @@ internal fun ArticleReaderPage(
         onImageClick = onImageClick,
         authors = authors,
         sharedElementScope = sharedElementScope,
+        onTitleClick = onTitleClick,
       )
     }
 

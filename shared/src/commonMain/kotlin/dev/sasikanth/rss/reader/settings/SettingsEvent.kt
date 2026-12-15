@@ -79,6 +79,12 @@ sealed interface SettingsEvent {
 
   data class ToggleBlockImages(val value: Boolean) : SettingsEvent
 
+  data class ToggleDoubleTapWebView(val value: Boolean) : SettingsEvent
+
+  data class ToggleFullWidthImages(val value: Boolean) : SettingsEvent
+
+  data class ToggleInlineVideos(val value: Boolean) : SettingsEvent
+
   data class ToggleNotifications(val value: Boolean) : SettingsEvent
 
   data class ToggleGroupByFeedNotifications(val value: Boolean) : SettingsEvent

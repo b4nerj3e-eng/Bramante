@@ -78,6 +78,7 @@ import dev.sasikanth.rss.reader.markdown.InlineVideoPlayer
 import dev.sasikanth.rss.reader.markdown.canPlayVideoInline
 import dev.sasikanth.rss.reader.reader.ReaderContentType
 import dev.sasikanth.rss.reader.reader.ReaderScreenArgs
+import dev.sasikanth.rss.reader.reader.page.LocalReaderPreferences
 import dev.sasikanth.rss.reader.reader.page.ReaderProcessingProgress
 import dev.sasikanth.rss.reader.reader.ui.READER_BACKDROP_SCROLL_FADE_DISTANCE
 import dev.sasikanth.rss.reader.reader.ui.resolveReaderBackdropScrollVisibility
@@ -195,8 +196,11 @@ internal fun VideoReaderPage(
             modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
             contentAlignment = Alignment.Center,
           ) {
+            val inlineVideos = LocalReaderPreferences.current.inlineVideos
             val canPlayInline =
-              remember(contentType.videoUrl) { canPlayVideoInline(contentType.videoUrl) }
+              remember(contentType.videoUrl, inlineVideos) {
+                inlineVideos && canPlayVideoInline(contentType.videoUrl)
+              }
             var playInline by remember(contentType.videoUrl) { mutableStateOf(false) }
             if (playInline) {
               InlineVideoPlayer(

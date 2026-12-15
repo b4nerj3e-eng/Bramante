@@ -24,6 +24,7 @@ import androidx.datastore.preferences.core.floatPreferencesKey
 import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
+import androidx.datastore.preferences.core.stringSetPreferencesKey
 import dev.sasikanth.rss.reader.app.AppIcon
 import dev.sasikanth.rss.reader.app.AppInfo
 import dev.sasikanth.rss.reader.app.LegacyAppIcon
@@ -75,6 +76,10 @@ class SettingsRepository(
   private val appFontScaleFactorKey = floatPreferencesKey("app_font_scale")
   private val themeVariantKey = stringPreferencesKey("pref_theme_variant")
   private val blockImagesKey = booleanPreferencesKey("block_images")
+  private val doubleTapWebViewKey = booleanPreferencesKey("bramante_double_tap_web_view")
+  private val fullWidthImagesKey = booleanPreferencesKey("bramante_full_width_images")
+  private val inlineVideosKey = booleanPreferencesKey("bramante_inline_videos")
+  private val webViewFeedIdsKey = stringSetPreferencesKey("bramante_web_view_feed_ids")
   private val enableNotificationsKey = booleanPreferencesKey("enable_notifications")
   private val groupByFeedNotificationsKey = booleanPreferencesKey("group_by_feed_notifications")
   private val downloadFullContentKey = booleanPreferencesKey("download_full_content")
@@ -237,6 +242,27 @@ class SettingsRepository(
   val blockImages: Flow<Boolean> =
     dataStore.data
       .map { preferences -> preferences[blockImagesKey] ?: false }
+      .distinctUntilChanged()
+
+  val doubleTapWebView: Flow<Boolean> =
+    dataStore.data
+      .map { preferences -> preferences[doubleTapWebViewKey] ?: true }
+      .distinctUntilChanged()
+
+  val fullWidthImages: Flow<Boolean> =
+    dataStore.data
+      .map { preferences -> preferences[fullWidthImagesKey] ?: true }
+      .distinctUntilChanged()
+
+  val inlineVideos: Flow<Boolean> =
+    dataStore.data
+      .map { preferences -> preferences[inlineVideosKey] ?: true }
+      .distinctUntilChanged()
+
+  /** Feeds whose articles open in the web view instead of the feed content. */
+  val webViewFeedIds: Flow<Set<String>> =
+    dataStore.data
+      .map { preferences -> preferences[webViewFeedIdsKey].orEmpty() }
       .distinctUntilChanged()
 
   val enableNotifications: Flow<Boolean> =
@@ -432,6 +458,25 @@ class SettingsRepository(
 
   suspend fun toggleBlockImages(value: Boolean) {
     dataStore.edit { preferences -> preferences[blockImagesKey] = value }
+  }
+
+  suspend fun toggleDoubleTapWebView(value: Boolean) {
+    dataStore.edit { preferences -> preferences[doubleTapWebViewKey] = value }
+  }
+
+  suspend fun toggleFullWidthImages(value: Boolean) {
+    dataStore.edit { preferences -> preferences[fullWidthImagesKey] = value }
+  }
+
+  suspend fun toggleInlineVideos(value: Boolean) {
+    dataStore.edit { preferences -> preferences[inlineVideosKey] = value }
+  }
+
+  suspend fun setFeedOpensInWebView(feedId: String, openInWebView: Boolean) {
+    dataStore.edit { preferences ->
+      val current = preferences[webViewFeedIdsKey].orEmpty()
+      preferences[webViewFeedIdsKey] = if (openInWebView) current + feedId else current - feedId
+    }
   }
 
   suspend fun toggleNotifications(value: Boolean) {

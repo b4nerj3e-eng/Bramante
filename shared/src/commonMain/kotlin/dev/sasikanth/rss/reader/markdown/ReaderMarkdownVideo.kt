@@ -55,6 +55,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import dev.sasikanth.rss.reader.components.image.AsyncImage
 import dev.sasikanth.rss.reader.core.network.utils.UrlUtils
+import dev.sasikanth.rss.reader.reader.page.LocalReaderPreferences
 import dev.sasikanth.rss.reader.resources.icons.Play
 import dev.sasikanth.rss.reader.resources.icons.TwineIcons
 import dev.sasikanth.rss.reader.ui.SmoothRoundedCornerShape
@@ -121,7 +122,9 @@ internal fun ReaderMarkdownVideoCard(
         ?: UrlUtils.youTubeThumbnail(video.src)
     }
   val providerLabel = remember(video.src) { UrlUtils.videoProviderName(video.src) ?: "Video" }
-  val canPlayInline = remember(video.src) { canPlayVideoInline(video.src) }
+  val inlineVideos = LocalReaderPreferences.current.inlineVideos
+  val canPlayInline =
+    remember(video.src, inlineVideos) { inlineVideos && canPlayVideoInline(video.src) }
   var playInline by remember(video.src) { mutableStateOf(false) }
   val cardModifier =
     modifier

@@ -30,14 +30,15 @@ import dev.sasikanth.rss.reader.core.model.local.decodePostAuthors
 import dev.sasikanth.rss.reader.core.model.local.filterDisplayAuthors
 import dev.sasikanth.rss.reader.core.model.local.sanitizeReadabilityByline
 import dev.sasikanth.rss.reader.core.network.FullArticleFetcher
-import dev.sasikanth.rss.reader.data.repository.FeedRepository
 import dev.sasikanth.rss.reader.data.repository.PostContentRepository
+import dev.sasikanth.rss.reader.data.repository.SettingsRepository
 import dev.sasikanth.rss.reader.data.sync.PodcastChaptersCoordinator
 import dev.sasikanth.rss.reader.data.sync.PodcastCoverArtCoordinator
 import dev.sasikanth.rss.reader.media.AudioPlayer
 import dev.sasikanth.rss.reader.reader.ReaderContentType
 import dev.sasikanth.rss.reader.reader.classifyReaderContent
 import dev.sasikanth.rss.reader.reader.extractTimestampChapters
+import dev.sasikanth.rss.reader.reader.page.ui.isReaderWebViewSupported
 import dev.sasikanth.rss.reader.reader.redability.ReadabilityRunner
 import dev.sasikanth.rss.reader.reader.redability.fallbackReadabilityResult
 import dev.sasikanth.rss.reader.reader.resolvePodcastHeroArtworkUrl
@@ -50,6 +51,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.filter
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.firstOrNull
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.launchIn
@@ -75,7 +77,7 @@ private val SharedMarkdownParser =
 class ReaderPageViewModel(
   private val dispatchersProvider: DispatchersProvider,
   private val postContentRepository: PostContentRepository,
-  private val feedRepository: FeedRepository,
+  private val settingsRepository: SettingsRepository,
   private val fullArticleFetcher: FullArticleFetcher,
   private val readabilityRunner: ReadabilityRunner,
   private val podcastCoverArtCoordinator: PodcastCoverArtCoordinator,
@@ -165,7 +167,32 @@ class ReaderPageViewModel(
     MutableStateFlow(readerPost.alwaysFetchFullArticle && canLoadFullArticle)
   val showFullArticle: StateFlow<Boolean> = _showFullArticle
 
+  val readerPreferences: StateFlow<ReaderPreferences> =
+    combine(
+        settingsRepository.doubleTapWebView,
+        settingsRepository.fullWidthImages,
+        settingsRepository.inlineVideos,
+        ::ReaderPreferences,
+      )
+      .stateIn(viewModelScope, SharingStarted.Eagerly, ReaderPreferences())
+
+  val canShowWebView: Boolean =
+    isReaderWebViewSupported &&
+      contentType is ReaderContentType.Article &&
+      readerPost.link.isNotBlank()
+
+  private val _showWebView = MutableStateFlow(false)
+  val showWebView: StateFlow<Boolean> = _showWebView
+
   init {
+    if (canShowWebView) {
+      viewModelScope.launch {
+        val opensInWebView =
+          settingsRepository.doubleTapWebView.first() &&
+            readerPost.sourceId in settingsRepository.webViewFeedIds.first()
+        if (opensInWebView) _showWebView.value = true
+      }
+    }
     loadPostContent()
     // Only prefetch the full article when it will actually be shown; fetching it
     // eagerly here costs a network request + DB write for every page the pager
@@ -214,21 +241,22 @@ class ReaderPageViewModel(
     }
   }
 
-  /**
-   * Switches between the feed content and the full website article, and remembers the choice for
-   * the post's feed so its next articles open in the same view.
-   */
-  fun toggleFullArticleForFeed() {
-    if (!canLoadFullArticle) return
+  /** Switches between the reader and the website, and remembers the choice for the post's feed. */
+  fun toggleWebView() {
+    if (!canShowWebView) return
 
-    toggleFullArticle()
-    val showFullArticle = _showFullArticle.value
+    val showWebView = !_showWebView.value
+    _showWebView.value = showWebView
     viewModelScope.launch {
-      feedRepository.updateFeedAlwaysFetchSource(
+      settingsRepository.setFeedOpensInWebView(
         feedId = readerPost.sourceId,
-        newValue = showFullArticle,
+        openInWebView = showWebView,
       )
     }
+  }
+
+  fun openWebView() {
+    if (canShowWebView) _showWebView.value = true
   }
 
   fun playAudio() {

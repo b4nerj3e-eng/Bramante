@@ -44,10 +44,12 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import dev.sasikanth.rss.reader.core.model.local.ResolvedPost
 import dev.sasikanth.rss.reader.core.model.local.ThemeVariant
+import dev.sasikanth.rss.reader.core.network.utils.UrlUtils
 import dev.sasikanth.rss.reader.home.ui.FeaturedImage
 import dev.sasikanth.rss.reader.home.ui.PostActionBar
 import dev.sasikanth.rss.reader.home.ui.featuredImageMemoryCacheKey
 import dev.sasikanth.rss.reader.reader.ReaderScreenArgs
+import dev.sasikanth.rss.reader.reader.page.LocalReaderPreferences
 import dev.sasikanth.rss.reader.reader.ui.ImageClickEvent
 import dev.sasikanth.rss.reader.ui.AppTheme
 import dev.sasikanth.rss.reader.ui.LocalPostSharedTransitionState
@@ -78,6 +80,7 @@ internal fun PostHeader(
   modifier: Modifier = Modifier,
   authors: List<String> = emptyList(),
   sharedElementScope: PostSharedElementScope? = null,
+  onTitleClick: (() -> Unit)? = null,
 ) {
   Column(modifier = Modifier.fillMaxWidth().then(modifier)) {
     val title = readerPost.title
@@ -85,12 +88,18 @@ internal fun PostHeader(
     val postImage = readerPost.imageUrl
 
     if (!postImage.isNullOrBlank()) {
-      val unlockAspectRatio = true
+      val fullWidthImages = LocalReaderPreferences.current.fullWidthImages
+      val unlockAspectRatio = fullWidthImages || UrlUtils.isUnconstrainedMedia(postImage)
       val sharedElementKey = "header:${readerPost.id}:$postImage"
       val memoryCacheKey = featuredImageMemoryCacheKey(postImage, unlockAspectRatio)
-      val sourceCornerRadiusDp = 0f
-      val sourceAspectRatio = 0f
-      val ownCornerRadius = 0.dp
+      val ownCornerRadius =
+        when {
+          fullWidthImages -> 0.dp
+          unlockAspectRatio -> 8.dp
+          else -> 28.dp
+        }
+      val sourceCornerRadiusDp = ownCornerRadius.value
+      val sourceAspectRatio = if (unlockAspectRatio) 0f else 16f / 9f
       val peerCornerRadius =
         LocalPostSharedTransitionState.current?.sourceImageCornerRadiusFor(readerPost.id) ?: 16.dp
       val imageTransition =
@@ -103,7 +112,9 @@ internal fun PostHeader(
 
       Box(
         modifier =
-          Modifier.fillMaxWidth()
+          Modifier.then(
+              if (fullWidthImages) Modifier.fillMaxWidth() else Modifier.padding(horizontal = 16.dp)
+            )
             .align(Alignment.CenterHorizontally)
             .then(imageTransition.modifier)
             .clickable {
@@ -158,7 +169,12 @@ internal fun PostHeader(
 
     Column(modifier = Modifier.padding(horizontal = 24.dp).then(bodyTransitionModifier)) {
       BasicText(
-        modifier = headlineModifier,
+        modifier =
+          if (onTitleClick != null) {
+            headlineModifier.clickable(onClick = onTitleClick)
+          } else {
+            headlineModifier
+          },
         text = displayTitle,
         style = headlineStyle,
         color = secondaryColorProducer,

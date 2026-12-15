@@ -759,4 +759,11 @@
   <string name="feedEditUrlSave">Save</string>
   <string name="feedEditUrlInvalid">Enter a valid feed URL</string>
   <string name="feedEditUrlDuplicate">You are already subscribed to this feed URL</string>
+  <string name="settingsHeaderGesturesAndMedia">Gestures and media</string>
+  <string name="settingsDoubleTapWebViewTitle">Double tap for web view</string>
+  <string name="settingsDoubleTapWebViewSubtitle">Double tap an article to switch between the feed content and the website. Bramante remembers the view for each feed.</string>
+  <string name="settingsFullWidthImagesTitle">Full width images</string>
+  <string name="settingsFullWidthImagesSubtitle">Show article images uncropped and edge to edge</string>
+  <string name="settingsInlineVideosTitle">Play videos in the article</string>
+  <string name="settingsInlineVideosSubtitle">Play YouTube videos inside the article instead of opening another app</string>
 </resources>

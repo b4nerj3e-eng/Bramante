@@ -46,6 +46,7 @@ import coil3.request.ImageRequest
 import coil3.size.Dimension
 import com.mikepenz.markdown.model.ImageData
 import com.mikepenz.markdown.model.ImageTransformer
+import dev.sasikanth.rss.reader.reader.page.LocalReaderPreferences
 import dev.sasikanth.rss.reader.reader.ui.ImageClickEvent
 import dev.sasikanth.rss.reader.reader.ui.LocalOnImageClick
 import dev.sasikanth.rss.reader.ui.AnimatedRoundedRectShape
@@ -115,7 +116,8 @@ object CoilMarkdownTransformer : ImageTransformer {
 
     val scopeKey = LocalImageSharedElementScopeKey.current
     val sharedElementKey = if (scopeKey != null) "$scopeKey:$link" else link
-    val bleed = LocalMarkdownImageBleed.current
+    val fullWidthImages = LocalReaderPreferences.current.fullWidthImages
+    val bleed = if (fullWidthImages) LocalMarkdownImageBleed.current else 0.dp
     val targetCornerRadius = if (bleed > 0.dp) 0.dp else 16.dp
     val targetShape = RoundedCornerShape(targetCornerRadius)
     val sharedTransitionScope = LocalSharedTransitionScope.current
@@ -164,7 +166,7 @@ object CoilMarkdownTransformer : ImageTransformer {
         modifier =
           Modifier.padding(vertical = 8.dp)
             .horizontalBleed(bleed)
-            .fillMaxWidth()
+            .then(if (fullWidthImages) Modifier.fillMaxWidth() else Modifier)
             .then(sharedElementModifier)
             .then(clipModifier)
             .clickable {
@@ -186,7 +188,7 @@ object CoilMarkdownTransformer : ImageTransformer {
               )
             },
         alignment = Alignment.Center,
-        contentScale = ContentScale.FillWidth,
+        contentScale = if (fullWidthImages) ContentScale.FillWidth else ContentScale.Fit,
       )
     }
   }
