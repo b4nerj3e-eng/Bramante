@@ -37,7 +37,10 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -118,19 +121,34 @@ internal fun ReaderMarkdownVideoCard(
         ?: UrlUtils.youTubeThumbnail(video.src)
     }
   val providerLabel = remember(video.src) { UrlUtils.videoProviderName(video.src) ?: "Video" }
+  val canPlayInline = remember(video.src) { canPlayVideoInline(video.src) }
+  var playInline by remember(video.src) { mutableStateOf(false) }
+  val cardModifier =
+    modifier
+      .padding(vertical = 8.dp)
+      .widthIn(max = 840.dp)
+      .fillMaxWidth()
+      .aspectRatio(16f / 9f)
+      .clip(VideoCardShape)
+      .background(Color.Black)
+
+  if (playInline) {
+    InlineVideoPlayer(url = video.src, modifier = cardModifier)
+    return
+  }
 
   DisableSelection {
     Box(
       modifier =
-        modifier
-          .padding(vertical = 8.dp)
-          .widthIn(max = 840.dp)
-          .fillMaxWidth()
-          .aspectRatio(16f / 9f)
-          .clip(VideoCardShape)
-          .background(Color.Black)
+        cardModifier
           .semantics { role = Role.Button }
-          .clickable(onClickLabel = video.title ?: watchLabel) { onVideoClick(video) }
+          .clickable(onClickLabel = video.title ?: watchLabel) {
+            if (canPlayInline) {
+              playInline = true
+            } else {
+              onVideoClick(video)
+            }
+          }
     ) {
       if (!thumbnailUrl.isNullOrBlank() && !shouldBlockImage) {
         AsyncImage(

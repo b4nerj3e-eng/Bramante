@@ -74,6 +74,8 @@ import dev.sasikanth.rss.reader.core.model.local.ResolvedPost
 import dev.sasikanth.rss.reader.core.network.utils.UrlUtils
 import dev.sasikanth.rss.reader.home.ui.PostActionBar
 import dev.sasikanth.rss.reader.home.ui.postListImageMemoryCacheKey
+import dev.sasikanth.rss.reader.markdown.InlineVideoPlayer
+import dev.sasikanth.rss.reader.markdown.canPlayVideoInline
 import dev.sasikanth.rss.reader.reader.ReaderContentType
 import dev.sasikanth.rss.reader.reader.ReaderScreenArgs
 import dev.sasikanth.rss.reader.reader.page.ReaderProcessingProgress
@@ -193,15 +195,36 @@ internal fun VideoReaderPage(
             modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
             contentAlignment = Alignment.Center,
           ) {
-            VideoHeroSurface(
-              thumbnailUrl = thumbnailUrl,
-              providerLabel = contentType.providerLabel,
-              onClick = { onWatchVideo(contentType.videoUrl) },
-              sharedModifier = imageTransition.modifier,
-              clipModifier = imageTransition.clipModifier,
-              overlayChromeModifier = heroOverlayChromeModifier,
-              fallbackPlaceholderUrl = readerPost.imageUrl,
-            )
+            val canPlayInline =
+              remember(contentType.videoUrl) { canPlayVideoInline(contentType.videoUrl) }
+            var playInline by remember(contentType.videoUrl) { mutableStateOf(false) }
+            if (playInline) {
+              InlineVideoPlayer(
+                url = contentType.videoUrl,
+                modifier =
+                  Modifier.widthIn(max = 840.dp)
+                    .fillMaxWidth()
+                    .aspectRatio(16f / 9f)
+                    .then(imageTransition.clipModifier)
+                    .background(Color.Black),
+              )
+            } else {
+              VideoHeroSurface(
+                thumbnailUrl = thumbnailUrl,
+                providerLabel = contentType.providerLabel,
+                onClick = {
+                  if (canPlayInline) {
+                    playInline = true
+                  } else {
+                    onWatchVideo(contentType.videoUrl)
+                  }
+                },
+                sharedModifier = imageTransition.modifier,
+                clipModifier = imageTransition.clipModifier,
+                overlayChromeModifier = heroOverlayChromeModifier,
+                fallbackPlaceholderUrl = readerPost.imageUrl,
+              )
+            }
           }
         }
       }
