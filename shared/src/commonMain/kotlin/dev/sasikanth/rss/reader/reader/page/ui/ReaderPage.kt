@@ -167,6 +167,7 @@ internal fun ReaderPage(
   val authors by pageViewModel.authors.collectAsStateWithLifecycle()
   val readerPreferences by pageViewModel.readerPreferences.collectAsStateWithLifecycle()
   val showWebView by pageViewModel.showWebView.collectAsStateWithLifecycle()
+  val displayTitle by pageViewModel.displayTitle.collectAsStateWithLifecycle()
   var mediaMenu by remember { mutableStateOf<ReaderMedia?>(null) }
   val mediaHapticFeedback = LocalHapticFeedback.current
   val onMediaLongPress: (ReaderMedia) -> Unit =
@@ -227,7 +228,9 @@ internal fun ReaderPage(
         ReaderContentType.Article -> {
           ArticleReaderPage(
             modifier = Modifier.fillMaxSize(),
-            readerPost = readerPost,
+            readerPost =
+              if (displayTitle == readerPost.title) readerPost
+              else readerPost.copy(title = displayTitle),
             showFullArticle = showFullArticle,
             page = page,
             pagerState = pagerState,

@@ -725,4 +725,9 @@
   <string name="settingsImageCacheTitle">Imágenes guardadas</string>
   <string name="settingsImageCacheSubtitle">%1$s usados de %2$s</string>
   <string name="settingsImageCacheClear">Borrar</string>
+  <string name="readerTranslate">Traducir al español</string>
+  <string name="readerShowOriginal">Ver original</string>
+  <string name="readerTranslationAlreadySpanish">Este artículo ya está en español</string>
+  <string name="readerTranslationUnsupported">No se ha podido detectar el idioma del artículo</string>
+  <string name="readerTranslationFailed">No se ha podido traducir. La primera vez hace falta conexión para descargar el idioma.</string>
 </resources>

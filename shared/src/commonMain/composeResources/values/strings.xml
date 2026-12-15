@@ -780,4 +780,9 @@
   <string name="settingsImageCacheTitle">Saved images</string>
   <string name="settingsImageCacheSubtitle">%1$s used of %2$s</string>
   <string name="settingsImageCacheClear">Clear</string>
+  <string name="readerTranslate">Translate to Spanish</string>
+  <string name="readerShowOriginal">Show original</string>
+  <string name="readerTranslationAlreadySpanish">This article is already in Spanish</string>
+  <string name="readerTranslationUnsupported">Couldn't detect the language of this article</string>
+  <string name="readerTranslationFailed">Couldn't translate the article. Check your connection the first time, the language has to be downloaded.</string>
 </resources>

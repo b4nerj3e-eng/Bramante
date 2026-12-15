@@ -42,10 +42,15 @@ import dev.sasikanth.rss.reader.reader.page.ui.isReaderWebViewSupported
 import dev.sasikanth.rss.reader.reader.redability.ReadabilityRunner
 import dev.sasikanth.rss.reader.reader.redability.fallbackReadabilityResult
 import dev.sasikanth.rss.reader.reader.resolvePodcastHeroArtworkUrl
+import dev.sasikanth.rss.reader.translation.MarkdownTranslationPlan
+import dev.sasikanth.rss.reader.translation.TranslationOutcome
+import dev.sasikanth.rss.reader.translation.translateToSpanish
 import dev.sasikanth.rss.reader.util.DispatchersProvider
 import kotlin.coroutines.cancellation.CancellationException
 import kotlin.time.Duration.Companion.seconds
+import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
@@ -92,8 +97,24 @@ class ReaderPageViewModel(
   val resolvedCoverArtUrl: StateFlow<String?> = _resolvedCoverArtUrl
 
   private val _contentState = MutableStateFlow("")
+
+  private val _translation = MutableStateFlow<ReaderTranslation>(ReaderTranslation.Original)
+  val translation: StateFlow<ReaderTranslation> = _translation
+
+  private val _translationMessages = MutableSharedFlow<ReaderTranslationMessage>()
+  val translationMessages: SharedFlow<ReaderTranslationMessage> = _translationMessages
+
+  val displayTitle: StateFlow<String> =
+    _translation
+      .map { translation ->
+        (translation as? ReaderTranslation.Translated)?.title ?: readerPost.title
+      }
+      .stateIn(viewModelScope, SharingStarted.Eagerly, readerPost.title)
+
   val contentState =
-    _contentState
+    combine(_contentState, _translation) { content, translation ->
+        (translation as? ReaderTranslation.Translated)?.markdown ?: content
+      }
       .filter { it.isNotBlank() }
       .distinctUntilChanged()
       .mapLatest { content ->
@@ -378,11 +399,74 @@ class ReaderPageViewModel(
       .launchIn(viewModelScope)
   }
 
+  fun toggleTranslation() {
+    when (_translation.value) {
+      ReaderTranslation.Translating -> return
+      is ReaderTranslation.Translated -> {
+        _translation.value = ReaderTranslation.Original
+        return
+      }
+      ReaderTranslation.Original -> Unit
+    }
+
+    val markdown = _contentState.value
+    _translation.value = ReaderTranslation.Translating
+    viewModelScope.launch {
+      val plan =
+        withContext(dispatchersProvider.default) { MarkdownTranslationPlan.create(markdown) }
+      val title = readerPost.title
+      val texts = listOf(title) + plan.texts
+      val languageSample =
+        (listOf(title) + plan.texts.take(LANGUAGE_SAMPLE_LINES)).joinToString(" ")
+
+      when (val outcome = translateToSpanish(texts = texts, languageSample = languageSample)) {
+        is TranslationOutcome.Translated -> {
+          val translatedMarkdown =
+            withContext(dispatchersProvider.default) { plan.rebuild(outcome.texts.drop(1)) }
+          _translation.value =
+            ReaderTranslation.Translated(
+              title = outcome.texts.first(),
+              markdown = translatedMarkdown,
+            )
+        }
+        TranslationOutcome.AlreadyInTargetLanguage -> {
+          _translation.value = ReaderTranslation.Original
+          _translationMessages.emit(ReaderTranslationMessage.AlreadyInSpanish)
+        }
+        TranslationOutcome.UnsupportedLanguage -> {
+          _translation.value = ReaderTranslation.Original
+          _translationMessages.emit(ReaderTranslationMessage.UnsupportedLanguage)
+        }
+        TranslationOutcome.Unavailable,
+        TranslationOutcome.Failed -> {
+          _translation.value = ReaderTranslation.Original
+          _translationMessages.emit(ReaderTranslationMessage.Failed)
+        }
+      }
+    }
+  }
+
   private fun onParsingComplete(result: ReadabilityResult) {
     _contentState.update { result.content ?: it }
     readabilityByline.value = sanitizeReadabilityByline(result.byline)
     isParsingContent.value = false
   }
+}
+
+private const val LANGUAGE_SAMPLE_LINES = 5
+
+sealed interface ReaderTranslation {
+  data object Original : ReaderTranslation
+
+  data object Translating : ReaderTranslation
+
+  data class Translated(val title: String, val markdown: String) : ReaderTranslation
+}
+
+enum class ReaderTranslationMessage {
+  AlreadyInSpanish,
+  UnsupportedLanguage,
+  Failed,
 }
 
 private val COMPLETION_TOLERANCE = 5.seconds.inWholeMilliseconds

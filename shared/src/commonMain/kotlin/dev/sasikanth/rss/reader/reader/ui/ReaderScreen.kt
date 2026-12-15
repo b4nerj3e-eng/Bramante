@@ -147,6 +147,8 @@ import dev.sasikanth.rss.reader.reader.ReaderEvent
 import dev.sasikanth.rss.reader.reader.ReaderPanelContent
 import dev.sasikanth.rss.reader.reader.ReaderViewModel
 import dev.sasikanth.rss.reader.reader.page.ReaderPageViewModel
+import dev.sasikanth.rss.reader.reader.page.ReaderTranslation
+import dev.sasikanth.rss.reader.reader.page.ReaderTranslationMessage
 import dev.sasikanth.rss.reader.reader.page.ui.MediaControls
 import dev.sasikanth.rss.reader.reader.page.ui.ReaderPage
 import dev.sasikanth.rss.reader.reader.page.ui.ReaderSleepTimerContent
@@ -213,6 +215,9 @@ import twine.shared.generated.resources.buttonGoBack
 import twine.shared.generated.resources.readerCollapseScreen
 import twine.shared.generated.resources.readerExpandScreen
 import twine.shared.generated.resources.readerPageCount
+import twine.shared.generated.resources.readerTranslationAlreadySpanish
+import twine.shared.generated.resources.readerTranslationFailed
+import twine.shared.generated.resources.readerTranslationUnsupported
 
 private val ReaderActionsPanelShape = SmoothRoundedCornerShape(36.dp)
 private val PanelDarkMaterialColorScheme = darkColorScheme()
@@ -245,6 +250,22 @@ internal fun ReaderScreen(
   val posts = state.posts.collectAsLazyPagingItems()
   val linkHandler = LocalLinkHandler.current
   val handleWatchVideo = rememberWatchVideoHandler(viewModel = viewModel)
+  val translation by settledPageViewModel.translation.collectAsStateWithLifecycle()
+  val snackbarHostState = LocalSnackbarHostState.current
+  val translationAlreadySpanish = stringResource(Res.string.readerTranslationAlreadySpanish)
+  val translationUnsupported = stringResource(Res.string.readerTranslationUnsupported)
+  val translationFailed = stringResource(Res.string.readerTranslationFailed)
+  LaunchedEffect(settledPageViewModel) {
+    settledPageViewModel.translationMessages.collect { message ->
+      snackbarHostState.showSnackbar(
+        when (message) {
+          ReaderTranslationMessage.AlreadyInSpanish -> translationAlreadySpanish
+          ReaderTranslationMessage.UnsupportedLanguage -> translationUnsupported
+          ReaderTranslationMessage.Failed -> translationFailed
+        }
+      )
+    }
+  }
   val seedColorExtractor = LocalSeedColorExtractor.current
   val appDynamicColorState = LocalDynamicColorState.current
   val ambientBackdropController = LocalAppAmbientBackdropController.current
@@ -1485,6 +1506,13 @@ private fun ReaderSettledActionsPanel(
         )
       )
     },
+    translation = translation,
+    onTranslateClick =
+      if (settledPageViewModel.contentType is ReaderContentType.Article) {
+        settledPageViewModel::toggleTranslation
+      } else {
+        null
+      },
     onToggleReadClick = {
       viewModel.dispatch(
         ReaderEvent.TogglePostReadStatus(
@@ -1538,6 +1566,8 @@ private fun ReaderActionsPanel(
   overriddenColorScheme: AppColorScheme? = null,
   onBookmarkClick: (() -> Unit)? = null,
   onToggleReadClick: (() -> Unit)? = null,
+  translation: ReaderTranslation = ReaderTranslation.Original,
+  onTranslateClick: (() -> Unit)? = null,
 ) {
   val colorScheme = AppTheme.colorScheme
   val settledPostId = settledPost.id
@@ -1787,6 +1817,8 @@ private fun ReaderActionsPanel(
                   postRead = settledPost.read,
                   onBookmarkClick = onBookmarkClick,
                   onToggleReadClick = onToggleReadClick,
+                  translation = translation,
+                  onTranslateClick = onTranslateClick,
                 )
               }
             }
