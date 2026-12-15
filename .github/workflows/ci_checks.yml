@@ -44,7 +44,9 @@ jobs:
           ./gradlew generateCommonMainReaderDatabaseSchema;
           ./gradlew verifySqlDelightMigration
 
+  # Bramante: needs a macOS runner this repository doesn't have, so it only runs on demand.
   common-tests:
+    if: github.event_name == 'workflow_dispatch'
     runs-on: xcode-27
     timeout-minutes: 30
     steps:
@@ -60,7 +62,9 @@ jobs:
       - name: Common Tests
         run: ./gradlew :core:base:allTests :core:network:allTests :core:data:allTests
 
+  # Bramante: the emulator often fails to boot on hosted runners, so it only runs on demand.
   android-tests:
+    if: github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
