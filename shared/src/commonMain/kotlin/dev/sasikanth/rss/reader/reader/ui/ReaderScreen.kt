@@ -250,22 +250,6 @@ internal fun ReaderScreen(
   val posts = state.posts.collectAsLazyPagingItems()
   val linkHandler = LocalLinkHandler.current
   val handleWatchVideo = rememberWatchVideoHandler(viewModel = viewModel)
-  val translation by settledPageViewModel.translation.collectAsStateWithLifecycle()
-  val snackbarHostState = LocalSnackbarHostState.current
-  val translationAlreadySpanish = stringResource(Res.string.readerTranslationAlreadySpanish)
-  val translationUnsupported = stringResource(Res.string.readerTranslationUnsupported)
-  val translationFailed = stringResource(Res.string.readerTranslationFailed)
-  LaunchedEffect(settledPageViewModel) {
-    settledPageViewModel.translationMessages.collect { message ->
-      snackbarHostState.showSnackbar(
-        when (message) {
-          ReaderTranslationMessage.AlreadyInSpanish -> translationAlreadySpanish
-          ReaderTranslationMessage.UnsupportedLanguage -> translationUnsupported
-          ReaderTranslationMessage.Failed -> translationFailed
-        }
-      )
-    }
-  }
   val seedColorExtractor = LocalSeedColorExtractor.current
   val appDynamicColorState = LocalDynamicColorState.current
   val ambientBackdropController = LocalAppAmbientBackdropController.current
@@ -1434,6 +1418,22 @@ private fun ReaderSettledActionsPanel(
   val linkHandler = LocalLinkHandler.current
   val coroutineScope = rememberCoroutineScope()
   val handleWatchVideo = rememberWatchVideoHandler(viewModel = viewModel)
+  val translation by settledPageViewModel.translation.collectAsStateWithLifecycle()
+  val snackbarHostState = LocalSnackbarHostState.current
+  val translationAlreadySpanish = stringResource(Res.string.readerTranslationAlreadySpanish)
+  val translationUnsupported = stringResource(Res.string.readerTranslationUnsupported)
+  val translationFailed = stringResource(Res.string.readerTranslationFailed)
+  LaunchedEffect(settledPageViewModel) {
+    settledPageViewModel.translationMessages.collect { message ->
+      snackbarHostState.showSnackbar(
+        when (message) {
+          ReaderTranslationMessage.AlreadyInSpanish -> translationAlreadySpanish
+          ReaderTranslationMessage.UnsupportedLanguage -> translationUnsupported
+          ReaderTranslationMessage.Failed -> translationFailed
+        }
+      )
+    }
+  }
 
   ReaderActionsPanel(
     modifier = modifier,
