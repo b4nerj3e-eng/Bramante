@@ -22,6 +22,7 @@ import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.SizeTransform
 import androidx.compose.animation.core.Transition
 import androidx.compose.animation.core.VisibilityThreshold
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.expandIn
 import androidx.compose.animation.fadeIn
@@ -93,8 +94,10 @@ import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.type
+import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.LocalUriHandler
@@ -287,6 +290,12 @@ internal fun ReaderScreen(
   val baseViewConfiguration = LocalViewConfiguration.current
   val pagerViewConfiguration =
     remember(baseViewConfiguration) { ReaderPagerViewConfiguration(baseViewConfiguration) }
+  val barVisibilityThresholdPx = with(LocalDensity.current) { 24.dp.toPx() }
+  val barVisibility =
+    remember(barVisibilityThresholdPx) { ReaderBarVisibility(barVisibilityThresholdPx) }
+  LaunchedEffect(pagerState, barVisibility) {
+    snapshotFlow { pagerState.settledPage }.collect { barVisibility.show() }
+  }
   val pagerHapticFeedback = LocalHapticFeedback.current
   LaunchedEffect(pagerState, pagerHapticFeedback) {
     snapshotFlow { pagerState.currentPage }
@@ -1117,7 +1126,12 @@ internal fun ReaderScreen(
                   )
                 }
 
-                Box(modifier = Modifier.fillMaxSize().padding(start = startInset, end = endInset)) {
+                Box(
+                  modifier =
+                    Modifier.fillMaxSize()
+                      .padding(start = startInset, end = endInset)
+                      .nestedScroll(barVisibility.nestedScrollConnection)
+                ) {
                   CompositionLocalProvider(LocalViewConfiguration provides pagerViewConfiguration) {
                     HorizontalPager(
                       modifier =
@@ -1127,9 +1141,13 @@ internal fun ReaderScreen(
                       state = pagerState,
                       overscrollEffect = null,
                       flingBehavior =
-                        PagerDefaults.flingBehavior(
-                          state = pagerState,
-                          snapPositionalThreshold = READER_PAGER_SNAP_THRESHOLD,
+                        DampedFlingBehavior(
+                          base =
+                            PagerDefaults.flingBehavior(
+                              state = pagerState,
+                              snapPositionalThreshold = READER_PAGER_SNAP_THRESHOLD,
+                            ),
+                          velocityFactor = READER_PAGER_FLING_VELOCITY_FACTOR,
                         ),
                       beyondViewportPageCount = if (hasInitialTransitionSettled) 1 else 0,
                       key = { page ->
@@ -1146,7 +1164,8 @@ internal fun ReaderScreen(
                       },
                     ) { page ->
                       CompositionLocalProvider(
-                        LocalViewConfiguration provides baseViewConfiguration
+                        LocalViewConfiguration provides baseViewConfiguration,
+                        LocalReaderScrollReporter provides barVisibility::onContentScroll,
                       ) {
                         val readerPost =
                           if (page in 0 until posts.itemCount) {
@@ -1262,10 +1281,25 @@ internal fun ReaderScreen(
             }
 
             if (settledPost != null && settledPageViewModel != null) {
+              val barHiddenFraction =
+                animateFloatAsState(
+                  targetValue =
+                    if (
+                      barVisibility.isVisible || state.panelContent != ReaderPanelContent.Actions
+                    ) {
+                      0f
+                    } else {
+                      1f
+                    },
+                  label = "readerBarHiddenFraction",
+                )
               ReaderSettledActionsPanel(
                 modifier =
                   Modifier.align(Alignment.BottomCenter)
-                    .padding(start = startInset, end = endInset),
+                    .padding(start = startInset, end = endInset)
+                    .graphicsLayer {
+                      translationY = barHiddenFraction.value * (size.height + 48.dp.toPx())
+                    },
                 sharedPillTransition =
                   rememberFloatingBottomBarSharedTransition(enabled = isReaderSharedChromeEnabled),
                 settledPost = settledPost,
@@ -1443,6 +1477,22 @@ private fun ReaderSettledActionsPanel(
     onFontLineHeightFactorChange = { factor ->
       viewModel.dispatch(ReaderEvent.UpdateFontLineHeightFactor(factor))
     },
+    onBookmarkClick = {
+      viewModel.dispatch(
+        ReaderEvent.TogglePostBookmark(
+          postId = settledPost.id,
+          currentBookmarkStatus = settledPost.bookmarked,
+        )
+      )
+    },
+    onToggleReadClick = {
+      viewModel.dispatch(
+        ReaderEvent.TogglePostReadStatus(
+          postId = settledPost.id,
+          currentReadStatus = settledPost.read,
+        )
+      )
+    },
   )
 }
 
@@ -1486,6 +1536,8 @@ private fun ReaderActionsPanel(
   modifier: Modifier = Modifier,
   sharedPillTransition: FloatingBottomBarSharedTransition = FloatingBottomBarSharedTransition.None,
   overriddenColorScheme: AppColorScheme? = null,
+  onBookmarkClick: (() -> Unit)? = null,
+  onToggleReadClick: (() -> Unit)? = null,
 ) {
   val colorScheme = AppTheme.colorScheme
   val settledPostId = settledPost.id
@@ -1731,6 +1783,10 @@ private fun ReaderActionsPanel(
                     }
                   },
                   onExpandPlayerClick = { openPlayer(settledPostId) },
+                  postBookmarked = settledPost.bookmarked,
+                  postRead = settledPost.read,
+                  onBookmarkClick = onBookmarkClick,
+                  onToggleReadClick = onToggleReadClick,
                 )
               }
             }
@@ -2032,7 +2088,8 @@ private fun readerActionsPanelBottomInset(): Dp =
     WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding().coerceAtLeast(16.dp)
   }
 
-private const val READER_PAGER_SNAP_THRESHOLD = 0.35f
+private const val READER_PAGER_SNAP_THRESHOLD = 0.5f
+private const val READER_PAGER_FLING_VELOCITY_FACTOR = 0.5f
 
 /**
  * Requires a longer horizontal drag before the reader pager takes over a gesture, so vertical
@@ -2041,5 +2098,5 @@ private const val READER_PAGER_SNAP_THRESHOLD = 0.35f
 private class ReaderPagerViewConfiguration(private val base: ViewConfiguration) :
   ViewConfiguration by base {
   override val touchSlop: Float
-    get() = base.touchSlop * 2.5f
+    get() = base.touchSlop * 4f
 }

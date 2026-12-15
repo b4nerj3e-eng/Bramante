@@ -30,6 +30,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.viewinterop.AndroidView
+import dev.sasikanth.rss.reader.reader.ui.LocalReaderScrollReporter
 
 internal actual val isReaderWebViewSupported: Boolean = true
 
@@ -37,6 +38,7 @@ internal actual val isReaderWebViewSupported: Boolean = true
 @Composable
 internal actual fun ReaderWebView(url: String, onDoubleTap: () -> Unit, modifier: Modifier) {
   val currentOnDoubleTap by rememberUpdatedState(onDoubleTap)
+  val currentScrollReporter by rememberUpdatedState(LocalReaderScrollReporter.current)
 
   AndroidView(
     modifier = modifier,
@@ -75,6 +77,9 @@ internal actual fun ReaderWebView(url: String, onDoubleTap: () -> Unit, modifier
               }
             },
           )
+        setOnScrollChangeListener { _, _, scrollY, _, oldScrollY ->
+          currentScrollReporter((scrollY - oldScrollY).toFloat())
+        }
         setOnTouchListener { _, event ->
           gestureDetector.onTouchEvent(event)
           false

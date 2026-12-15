@@ -92,6 +92,8 @@ import dev.sasikanth.rss.reader.app.LocalSnackbarHostState
 import dev.sasikanth.rss.reader.components.ActionTooltip
 import dev.sasikanth.rss.reader.components.image.AsyncImage
 import dev.sasikanth.rss.reader.resources.icons.ArticleShortcut
+import dev.sasikanth.rss.reader.resources.icons.Bookmark
+import dev.sasikanth.rss.reader.resources.icons.Bookmarked
 import dev.sasikanth.rss.reader.resources.icons.Close
 import dev.sasikanth.rss.reader.resources.icons.OpenBrowser
 import dev.sasikanth.rss.reader.resources.icons.Pause
@@ -100,6 +102,8 @@ import dev.sasikanth.rss.reader.resources.icons.RSS
 import dev.sasikanth.rss.reader.resources.icons.Settings
 import dev.sasikanth.rss.reader.resources.icons.Share
 import dev.sasikanth.rss.reader.resources.icons.TwineIcons
+import dev.sasikanth.rss.reader.resources.icons.Visibility
+import dev.sasikanth.rss.reader.resources.icons.VisibilityOff
 import dev.sasikanth.rss.reader.share.LocalShareHandler
 import dev.sasikanth.rss.reader.share.ShareResult
 import dev.sasikanth.rss.reader.ui.AppColorScheme
@@ -113,8 +117,11 @@ import dev.sasikanth.rss.reader.utils.LocalBlockImage
 import kotlinx.coroutines.launch
 import org.jetbrains.compose.resources.stringResource
 import twine.shared.generated.resources.Res
+import twine.shared.generated.resources.bookmark
 import twine.shared.generated.resources.cdLoadFullArticle
 import twine.shared.generated.resources.cdWatchVideo
+import twine.shared.generated.resources.markAsRead
+import twine.shared.generated.resources.markAsUnRead
 import twine.shared.generated.resources.nowPlayingStop
 import twine.shared.generated.resources.openWebsite
 import twine.shared.generated.resources.pause
@@ -127,6 +134,7 @@ import twine.shared.generated.resources.readerOpenCurrentEpisode
 import twine.shared.generated.resources.readerSettings
 import twine.shared.generated.resources.share
 import twine.shared.generated.resources.shareLinkCopied
+import twine.shared.generated.resources.unBookmark
 
 private val PillShape = RoundedCornerShape(50)
 private val BottomBarHeight = 64.dp
@@ -174,6 +182,10 @@ internal fun ReaderActionPill(
   onMiniPlayPauseClick: () -> Unit,
   onExpandPlayerClick: () -> Unit,
   modifier: Modifier = Modifier,
+  postBookmarked: Boolean = false,
+  postRead: Boolean = true,
+  onBookmarkClick: (() -> Unit)? = null,
+  onToggleReadClick: (() -> Unit)? = null,
 ) {
   val colorScheme = selectedAppColorScheme ?: AppTheme.colorScheme
   val shareHandler = LocalShareHandler.current
@@ -366,6 +378,27 @@ internal fun ReaderActionPill(
           shrinkHorizontally(animationSpec = PillModeSizeTransform, shrinkTowards = Alignment.Start),
     ) {
       Row(verticalAlignment = Alignment.CenterVertically) {
+        if (onBookmarkClick != null) {
+          Spacer(Modifier.width(8.dp))
+          PillIconButton(
+            label =
+              stringResource(if (postBookmarked) Res.string.unBookmark else Res.string.bookmark),
+            icon = if (postBookmarked) TwineIcons.Bookmarked else TwineIcons.Bookmark,
+            onClick = onBookmarkClick,
+            contentColor = {
+              if (postBookmarked) colorScheme.primary else colorScheme.onSurfaceVariant
+            },
+          )
+        }
+        if (onToggleReadClick != null) {
+          PillIconButton(
+            label =
+              stringResource(if (postRead) Res.string.markAsUnRead else Res.string.markAsRead),
+            icon = if (postRead) TwineIcons.VisibilityOff else TwineIcons.Visibility,
+            onClick = onToggleReadClick,
+            contentColor = { colorScheme.onSurfaceVariant },
+          )
+        }
         Spacer(Modifier.width(8.dp))
         PillIconButton(
           label = stringResource(Res.string.readerSettings),
