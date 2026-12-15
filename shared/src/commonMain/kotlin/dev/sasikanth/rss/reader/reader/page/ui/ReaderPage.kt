@@ -215,6 +215,7 @@ internal fun ReaderPage(
             authors = authors,
             sharedElementScope = sharedElementScope,
             onBackdropVisibilityProviderChanged = onBackdropVisibilityProviderChanged,
+            onDoubleTap = pageViewModel::toggleFullArticleForFeed,
           )
         }
         is ReaderContentType.Podcast -> {

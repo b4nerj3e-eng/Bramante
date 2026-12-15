@@ -30,6 +30,7 @@ import dev.sasikanth.rss.reader.core.model.local.decodePostAuthors
 import dev.sasikanth.rss.reader.core.model.local.filterDisplayAuthors
 import dev.sasikanth.rss.reader.core.model.local.sanitizeReadabilityByline
 import dev.sasikanth.rss.reader.core.network.FullArticleFetcher
+import dev.sasikanth.rss.reader.data.repository.FeedRepository
 import dev.sasikanth.rss.reader.data.repository.PostContentRepository
 import dev.sasikanth.rss.reader.data.sync.PodcastChaptersCoordinator
 import dev.sasikanth.rss.reader.data.sync.PodcastCoverArtCoordinator
@@ -74,6 +75,7 @@ private val SharedMarkdownParser =
 class ReaderPageViewModel(
   private val dispatchersProvider: DispatchersProvider,
   private val postContentRepository: PostContentRepository,
+  private val feedRepository: FeedRepository,
   private val fullArticleFetcher: FullArticleFetcher,
   private val readabilityRunner: ReadabilityRunner,
   private val podcastCoverArtCoordinator: PodcastCoverArtCoordinator,
@@ -209,6 +211,23 @@ class ReaderPageViewModel(
     _showFullArticle.value = !(_showFullArticle.value)
     if (_showFullArticle.value) {
       loadFullArticle()
+    }
+  }
+
+  /**
+   * Switches between the feed content and the full website article, and remembers the choice for
+   * the post's feed so its next articles open in the same view.
+   */
+  fun toggleFullArticleForFeed() {
+    if (!canLoadFullArticle) return
+
+    toggleFullArticle()
+    val showFullArticle = _showFullArticle.value
+    viewModelScope.launch {
+      feedRepository.updateFeedAlwaysFetchSource(
+        feedId = readerPost.sourceId,
+        newValue = showFullArticle,
+      )
     }
   }
 
