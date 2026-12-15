@@ -216,7 +216,8 @@ internal fun ReaderPage(
           ReaderWebView(
             url = readerPost.link,
             onDoubleTap = pageViewModel::toggleWebView,
-            modifier = Modifier.fillMaxSize().padding(contentPaddingValues),
+            modifier =
+              Modifier.fillMaxSize().padding(top = contentPaddingValues.calculateTopPadding()),
           )
         }
         ReaderContentType.Article -> {
