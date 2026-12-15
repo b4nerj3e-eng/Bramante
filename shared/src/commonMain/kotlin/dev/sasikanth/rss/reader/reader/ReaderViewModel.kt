@@ -25,6 +25,7 @@ import androidx.paging.Pager
 import androidx.paging.PagingConfig
 import androidx.paging.cachedIn
 import dev.sasikanth.rss.reader.billing.BillingHandler
+import dev.sasikanth.rss.reader.core.model.local.PostsType
 import dev.sasikanth.rss.reader.core.model.local.ResolvedPost
 import dev.sasikanth.rss.reader.core.model.local.ThemeVariant
 import dev.sasikanth.rss.reader.data.repository.AppFont
@@ -58,6 +59,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.launchIn
 import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.flow.update
@@ -209,6 +211,7 @@ class ReaderViewModel(
   }
 
   private fun togglePostReadStatus(postId: String, currentReadStatus: Boolean) {
+    sessionCoordinator.onReadStatusToggled(postId = postId, markedUnread = currentReadStatus)
     coroutineScope.launch {
       rssRepository.updatePostReadStatus(read = !currentReadStatus, id = postId)
     }
@@ -282,7 +285,13 @@ class ReaderViewModel(
       postId = post.id,
       postIndex = postIndex,
       shouldMarkReadImmediately = !post.read && post.audioUrl.isNullOrBlank(),
-      markPostRead = { rssRepository.updatePostReadStatus(read = true, id = post.id) },
+      markPostRead = {
+        rssRepository.updatePostReadStatus(
+          read = true,
+          id = post.id,
+          pinInUnreadSession = shouldPinReadPostsInUnreadSession(),
+        )
+      },
     )
   }
 
@@ -294,9 +303,16 @@ class ReaderViewModel(
       posts.asSequence().filter { it.audioUrl.isNullOrBlank() }.map { it.id }.toSet()
 
     if (postsToMarkAsRead.isNotEmpty()) {
-      rssRepository.updatePostReadStatus(postIds = postsToMarkAsRead, read = true)
+      rssRepository.updatePostReadStatus(
+        postIds = postsToMarkAsRead,
+        read = true,
+        pinInUnreadSession = shouldPinReadPostsInUnreadSession(),
+      )
     }
   }
+
+  private suspend fun shouldPinReadPostsInUnreadSession(): Boolean =
+    settingsRepository.postsType.first() == PostsType.UNREAD
 
   private fun init() {
     viewModelScope.launch {
@@ -516,6 +532,15 @@ internal class ReaderPostSessionCoordinator(
     pageSettleJob?.cancel()
     _openedPostItems.update { it - postId }
     exitScope.launch { markUnreadAndExit() }
+  }
+
+  fun onReadStatusToggled(postId: String, markedUnread: Boolean) {
+    if (markedUnread) {
+      markedUnreadPostIds.add(postId)
+      if (postId == activePostId) pageSettleJob?.cancel()
+    } else {
+      markedUnreadPostIds.remove(postId)
+    }
   }
 
   fun onClear(markOpenedPostsAsRead: suspend (Set<String>) -> Unit) {

@@ -534,12 +534,21 @@ class RssRepository(
     bookmarkRepository.updateBookmarkStatus(bookmarked, id)
   }
 
-  suspend fun updatePostReadStatus(read: Boolean, id: String, recordHistory: Boolean = true) {
+  suspend fun updatePostReadStatus(
+    read: Boolean,
+    id: String,
+    recordHistory: Boolean = true,
+    pinInUnreadSession: Boolean = false,
+  ) {
     withContext(dispatchersProvider.databaseWrite) {
       transactionRunner.invoke {
         val now = Clock.System.now()
         postQueries.updateReadStatus(read = if (read) 1L else 0L, id = id, updatedAt = now)
-        postQueries.deleteUnreadSessionPost(postId = id)
+        if (read && pinInUnreadSession) {
+          postQueries.insertUnreadSessionPosts(ids = listOf(id))
+        } else {
+          postQueries.deleteUnreadSessionPost(postId = id)
+        }
 
         if (recordHistory) {
           if (read) {
@@ -1147,12 +1156,16 @@ class RssRepository(
     postIds: Set<String>,
     read: Boolean,
     recordHistory: Boolean = true,
+    pinInUnreadSession: Boolean = false,
   ) {
     val postIdsSnapshot = postIds.toList()
     val now = Clock.System.now()
     withContext(dispatchersProvider.databaseWrite) {
       transactionRunner.invoke {
         postIdsSnapshot.chunked(SQLITE_BATCH_SIZE).forEach { chunk ->
+          if (read && pinInUnreadSession) {
+            postQueries.insertUnreadSessionPosts(ids = chunk)
+          }
           postQueries.updatePostsReadStatus(
             read = if (read) 1L else 0L,
             updatedAt = now,
