@@ -82,6 +82,7 @@ class SettingsRepository(
   private val offlineImagesKey = booleanPreferencesKey("bramante_offline_images")
   private val offlineWifiOnlyKey = booleanPreferencesKey("bramante_offline_wifi_only")
   private val webViewFeedIdsKey = stringSetPreferencesKey("bramante_web_view_feed_ids")
+  private val translateFeedIdsKey = stringSetPreferencesKey("bramante_translate_feed_ids")
   private val enableNotificationsKey = booleanPreferencesKey("enable_notifications")
   private val groupByFeedNotificationsKey = booleanPreferencesKey("group_by_feed_notifications")
   private val downloadFullContentKey = booleanPreferencesKey("download_full_content")
@@ -275,6 +276,12 @@ class SettingsRepository(
   val webViewFeedIds: Flow<Set<String>> =
     dataStore.data
       .map { preferences -> preferences[webViewFeedIdsKey].orEmpty() }
+      .distinctUntilChanged()
+
+  /** Feeds whose articles are translated to Spanish when opened. */
+  val translateFeedIds: Flow<Set<String>> =
+    dataStore.data
+      .map { preferences -> preferences[translateFeedIdsKey].orEmpty() }
       .distinctUntilChanged()
 
   val enableNotifications: Flow<Boolean> =
@@ -496,6 +503,13 @@ class SettingsRepository(
     dataStore.edit { preferences ->
       val current = preferences[webViewFeedIdsKey].orEmpty()
       preferences[webViewFeedIdsKey] = if (openInWebView) current + feedId else current - feedId
+    }
+  }
+
+  suspend fun setFeedTranslates(feedId: String, translate: Boolean) {
+    dataStore.edit { preferences ->
+      val current = preferences[translateFeedIdsKey].orEmpty()
+      preferences[translateFeedIdsKey] = if (translate) current + feedId else current - feedId
     }
   }
 

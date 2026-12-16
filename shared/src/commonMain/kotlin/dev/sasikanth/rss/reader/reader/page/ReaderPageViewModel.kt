@@ -98,6 +98,8 @@ class ReaderPageViewModel(
 
   private val _contentState = MutableStateFlow("")
 
+  private var hasCheckedRememberedTranslation = false
+
   private val _translation = MutableStateFlow<ReaderTranslation>(ReaderTranslation.Original)
   val translation: StateFlow<ReaderTranslation> = _translation
 
@@ -404,11 +406,14 @@ class ReaderPageViewModel(
       ReaderTranslation.Translating -> return
       is ReaderTranslation.Translated -> {
         _translation.value = ReaderTranslation.Original
+        viewModelScope.launch { settingsRepository.setFeedTranslates(readerPost.sourceId, false) }
         return
       }
-      ReaderTranslation.Original -> Unit
+      ReaderTranslation.Original -> translate(rememberForFeed = true)
     }
+  }
 
+  private fun translate(rememberForFeed: Boolean) {
     val markdown = _contentState.value
     _translation.value = ReaderTranslation.Translating
     viewModelScope.launch {
@@ -428,10 +433,11 @@ class ReaderPageViewModel(
               title = outcome.texts.first(),
               markdown = translatedMarkdown,
             )
+          if (rememberForFeed) settingsRepository.setFeedTranslates(readerPost.sourceId, true)
         }
         TranslationOutcome.AlreadyInTargetLanguage -> {
           _translation.value = ReaderTranslation.Original
-          _translationMessages.emit(ReaderTranslationMessage.AlreadyInSpanish)
+          if (rememberForFeed) _translationMessages.emit(ReaderTranslationMessage.AlreadyInSpanish)
         }
         TranslationOutcome.UnsupportedLanguage -> {
           _translation.value = ReaderTranslation.Original
@@ -453,6 +459,19 @@ class ReaderPageViewModel(
     _contentState.update { result.content ?: it }
     readabilityByline.value = sanitizeReadabilityByline(result.byline)
     isParsingContent.value = false
+    translateIfRememberedForFeed()
+  }
+
+  private fun translateIfRememberedForFeed() {
+    if (hasCheckedRememberedTranslation || contentType !is ReaderContentType.Article) return
+    if (_contentState.value.isBlank()) return
+    hasCheckedRememberedTranslation = true
+    viewModelScope.launch {
+      val translatesFeed = readerPost.sourceId in settingsRepository.translateFeedIds.first()
+      if (translatesFeed && _translation.value == ReaderTranslation.Original) {
+        translate(rememberForFeed = false)
+      }
+    }
   }
 }
 
