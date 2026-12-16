@@ -17,14 +17,20 @@
 
 package dev.sasikanth.rss.reader.utils
 
+import android.annotation.SuppressLint
 import android.app.Activity
+import android.app.Dialog
 import android.content.Context
 import android.content.ContextWrapper
 import android.content.pm.ActivityInfo
 import android.graphics.Color
+import android.os.Message
 import android.view.View
 import android.view.ViewGroup
+import android.webkit.CookieManager
 import android.webkit.WebChromeClient
+import android.webkit.WebView
+import android.webkit.WebViewClient
 import android.widget.FrameLayout
 import androidx.activity.ComponentActivity
 import androidx.activity.OnBackPressedCallback
@@ -36,14 +42,22 @@ import androidx.core.view.WindowInsetsControllerCompat
  * Lets HTML video inside a WebView go fullscreen: the video view is laid over the whole activity,
  * system bars are hidden, the screen follows the sensor so it can be turned sideways, and back
  * leaves fullscreen.
+ *
+ * With [allowPopups], windows a page opens after a tap (such as the Disqus sign-in window) open in
+ * a full-screen dialog instead of being dropped, and close again when the page closes them or the
+ * user presses back.
  */
-internal class FullscreenWebChromeClient(context: Context) : WebChromeClient() {
+internal class FullscreenWebChromeClient(
+  context: Context,
+  private val allowPopups: Boolean = false,
+) : WebChromeClient() {
 
   private val activity: Activity? = context.findActivity()
   private var customView: View? = null
   private var container: FrameLayout? = null
   private var callback: CustomViewCallback? = null
   private var previousOrientation: Int = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
+  private val popups = mutableListOf<Dialog>()
   private val backCallback =
     object : OnBackPressedCallback(false) {
       override fun handleOnBackPressed() {
@@ -109,7 +123,56 @@ internal class FullscreenWebChromeClient(context: Context) : WebChromeClient() {
     currentCallback?.onCustomViewHidden()
   }
 
+  @SuppressLint("SetJavaScriptEnabled")
+  override fun onCreateWindow(
+    view: WebView,
+    isDialog: Boolean,
+    isUserGesture: Boolean,
+    resultMsg: Message,
+  ): Boolean {
+    val activity = activity
+    if (!allowPopups || !isUserGesture || activity == null) return false
+
+    val dialog = Dialog(activity, android.R.style.Theme_DeviceDefault_NoActionBar)
+    val popup =
+      WebView(activity).apply {
+        settings.javaScriptEnabled = true
+        settings.domStorageEnabled = true
+        settings.javaScriptCanOpenWindowsAutomatically = true
+        settings.userAgentString = view.settings.userAgentString
+        CookieManager.getInstance().setAcceptThirdPartyCookies(this, true)
+        webViewClient = WebViewClient()
+        webChromeClient =
+          object : WebChromeClient() {
+            override fun onCloseWindow(window: WebView) {
+              dialog.dismiss()
+            }
+          }
+      }
+    dialog.setContentView(
+      popup,
+      ViewGroup.LayoutParams(
+        ViewGroup.LayoutParams.MATCH_PARENT,
+        ViewGroup.LayoutParams.MATCH_PARENT,
+      ),
+    )
+    dialog.setOnDismissListener {
+      popups.remove(dialog)
+      CookieManager.getInstance().flush()
+      popup.stopLoading()
+      popup.destroy()
+    }
+    popups.add(dialog)
+    dialog.show()
+
+    val transport = resultMsg.obj as WebView.WebViewTransport
+    transport.webView = popup
+    resultMsg.sendToTarget()
+    return true
+  }
+
   fun release() {
+    popups.toList().forEach { it.dismiss() }
     onHideCustomView()
     backCallback.remove()
   }
