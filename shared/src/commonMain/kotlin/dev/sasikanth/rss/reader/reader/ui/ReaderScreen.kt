@@ -204,7 +204,6 @@ import kotlinx.coroutines.FlowPreview
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.debounce
 import kotlinx.coroutines.flow.distinctUntilChanged
-import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.filter
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
@@ -305,11 +304,6 @@ internal fun ReaderScreen(
     snapshotFlow { pagerState.settledPage }.collect { barVisibility.show() }
   }
   val pagerHapticFeedback = LocalHapticFeedback.current
-  LaunchedEffect(pagerState, pagerHapticFeedback) {
-    snapshotFlow { pagerState.settledPage }
-      .drop(1)
-      .collect { pagerHapticFeedback.performHapticFeedback(HapticFeedbackType.SegmentTick) }
-  }
   val isPagerDragged by pagerState.interactionSource.collectIsDraggedAsState()
   LaunchedEffect(pagerState, pagerHapticFeedback) {
     snapshotFlow {
@@ -317,9 +311,7 @@ internal fun ReaderScreen(
       }
       .distinctUntilChanged()
       .filter { it }
-      .collect {
-        pagerHapticFeedback.performHapticFeedback(HapticFeedbackType.GestureThresholdActivate)
-      }
+      .collect { pagerHapticFeedback.performHapticFeedback(HapticFeedbackType.SegmentTick) }
   }
   val pagerResistance = remember(pagerState) { ReaderPagerResistance(pagerState) }
   val exitScreen by viewModel.exitScreen.collectAsStateWithLifecycle(false)
