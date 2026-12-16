@@ -204,7 +204,6 @@ import kotlinx.coroutines.FlowPreview
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.debounce
 import kotlinx.coroutines.flow.distinctUntilChanged
-import kotlinx.coroutines.flow.filter
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
@@ -306,12 +305,26 @@ internal fun ReaderScreen(
   val pagerHapticFeedback = LocalHapticFeedback.current
   val isPagerDragged by pagerState.interactionSource.collectIsDraggedAsState()
   LaunchedEffect(pagerState, pagerHapticFeedback) {
+    var hasTickedForSwipe = false
+    var lastPage = pagerState.currentPage
     snapshotFlow {
-        isPagerDragged && abs(pagerState.currentPageOffsetFraction) >= READER_PAGER_SNAP_THRESHOLD
+        Triple(
+          isPagerDragged,
+          abs(pagerState.currentPageOffsetFraction) >= READER_PAGER_HAPTIC_THRESHOLD,
+          pagerState.currentPage,
+        )
       }
       .distinctUntilChanged()
-      .filter { it }
-      .collect { pagerHapticFeedback.performHapticFeedback(HapticFeedbackType.SegmentTick) }
+      .collect { (isDragged, isPastThreshold, currentPage) ->
+        val pageChanged = currentPage != lastPage
+        lastPage = currentPage
+        if (isDragged && !isPastThreshold && !pageChanged) hasTickedForSwipe = false
+        if ((isDragged && isPastThreshold || pageChanged) && !hasTickedForSwipe) {
+          hasTickedForSwipe = true
+          pagerHapticFeedback.performHapticFeedback(HapticFeedbackType.SegmentTick)
+        }
+        if (!isDragged && !pagerState.isScrollInProgress) hasTickedForSwipe = false
+      }
   }
   val pagerResistance = remember(pagerState) { ReaderPagerResistance(pagerState) }
   val exitScreen by viewModel.exitScreen.collectAsStateWithLifecycle(false)
@@ -2131,6 +2144,7 @@ private fun readerActionsPanelBottomInset(): Dp =
   }
 
 private const val READER_PAGER_SNAP_THRESHOLD = 0.3f
+private const val READER_PAGER_HAPTIC_THRESHOLD = 0.2f
 private const val READER_PAGER_FLING_VELOCITY_FACTOR = 0.5f
 
 /**
