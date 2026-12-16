@@ -33,6 +33,7 @@ import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
+import androidx.compose.foundation.interaction.collectIsDraggedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -196,6 +197,7 @@ import dev.sasikanth.rss.reader.utils.LocalAmoledSetting
 import dev.sasikanth.rss.reader.utils.LocalBlockImage
 import dev.sasikanth.rss.reader.utils.LocalWindowSizeClass
 import dev.sasikanth.rss.reader.utils.ShortcutHandler
+import kotlin.math.abs
 import kotlin.math.roundToInt
 import kotlin.time.Duration.Companion.milliseconds
 import kotlinx.coroutines.FlowPreview
@@ -203,6 +205,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.debounce
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.drop
+import kotlinx.coroutines.flow.filter
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
@@ -303,10 +306,22 @@ internal fun ReaderScreen(
   }
   val pagerHapticFeedback = LocalHapticFeedback.current
   LaunchedEffect(pagerState, pagerHapticFeedback) {
-    snapshotFlow { pagerState.currentPage }
+    snapshotFlow { pagerState.settledPage }
       .drop(1)
       .collect { pagerHapticFeedback.performHapticFeedback(HapticFeedbackType.SegmentTick) }
   }
+  val isPagerDragged by pagerState.interactionSource.collectIsDraggedAsState()
+  LaunchedEffect(pagerState, pagerHapticFeedback) {
+    snapshotFlow {
+        isPagerDragged && abs(pagerState.currentPageOffsetFraction) >= READER_PAGER_SNAP_THRESHOLD
+      }
+      .distinctUntilChanged()
+      .filter { it }
+      .collect {
+        pagerHapticFeedback.performHapticFeedback(HapticFeedbackType.GestureThresholdActivate)
+      }
+  }
+  val pagerResistance = remember(pagerState) { ReaderPagerResistance(pagerState) }
   val exitScreen by viewModel.exitScreen.collectAsStateWithLifecycle(false)
   val navTransition = LocalNavAnimatedContentScopeOrNull.current?.transition
   val sharedTransitionScope = LocalSharedTransitionScope.current
@@ -1136,6 +1151,7 @@ internal fun ReaderScreen(
                     Modifier.fillMaxSize()
                       .padding(start = startInset, end = endInset)
                       .nestedScroll(barVisibility.nestedScrollConnection)
+                      .nestedScroll(pagerResistance)
                 ) {
                   CompositionLocalProvider(LocalViewConfiguration provides pagerViewConfiguration) {
                     HorizontalPager(
@@ -2122,7 +2138,7 @@ private fun readerActionsPanelBottomInset(): Dp =
     WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding().coerceAtLeast(16.dp)
   }
 
-private const val READER_PAGER_SNAP_THRESHOLD = 0.5f
+private const val READER_PAGER_SNAP_THRESHOLD = 0.3f
 private const val READER_PAGER_FLING_VELOCITY_FACTOR = 0.5f
 
 /**
@@ -2132,5 +2148,5 @@ private const val READER_PAGER_FLING_VELOCITY_FACTOR = 0.5f
 private class ReaderPagerViewConfiguration(private val base: ViewConfiguration) :
   ViewConfiguration by base {
   override val touchSlop: Float
-    get() = base.touchSlop * 4f
+    get() = base.touchSlop * 2.5f
 }

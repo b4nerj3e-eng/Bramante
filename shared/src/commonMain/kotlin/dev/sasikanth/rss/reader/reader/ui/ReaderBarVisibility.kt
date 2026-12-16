@@ -20,6 +20,7 @@ package dev.sasikanth.rss.reader.reader.ui
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.gestures.ScrollScope
 import androidx.compose.foundation.gestures.TargetedFlingBehavior
+import androidx.compose.foundation.pager.PagerState
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -83,4 +84,24 @@ internal class DampedFlingBehavior(
     onRemainingDistanceUpdated: (Float) -> Unit,
   ): Float =
     with(base) { performFling(initialVelocity * velocityFactor, onRemainingDistanceUpdated) }
+}
+
+/**
+ * Makes swiping between articles feel elastic: the page follows the finger less and less as it
+ * moves away from its resting place, so changing article takes a deliberate pull.
+ */
+internal class ReaderPagerResistance(private val pagerState: PagerState) : NestedScrollConnection {
+
+  override fun onPreScroll(available: Offset, source: NestedScrollSource): Offset {
+    if (source != NestedScrollSource.UserInput || available.x == 0f) return Offset.Zero
+    val pull = (abs(pagerState.currentPageOffsetFraction) / MAX_PULL_FRACTION).coerceIn(0f, 1f)
+    val followFactor = START_FOLLOW_FACTOR + (END_FOLLOW_FACTOR - START_FOLLOW_FACTOR) * pull
+    return Offset(x = available.x * (1f - followFactor), y = 0f)
+  }
+
+  private companion object {
+    const val MAX_PULL_FRACTION = 0.5f
+    const val START_FOLLOW_FACTOR = 0.6f
+    const val END_FOLLOW_FACTOR = 0.3f
+  }
 }
