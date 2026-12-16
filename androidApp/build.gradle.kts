@@ -55,6 +55,10 @@ android {
     minSdk = libs.versions.android.sdk.min.get().toInt()
     targetSdk = libs.versions.android.sdk.target.get().toInt()
 
+    // Bramante solo se usa en móviles de 64 bits: evita empaquetar las librerías nativas de
+    // ML Kit para las demás arquitecturas, que duplicaban el tamaño de la APK.
+    ndk { abiFilters += "arm64-v8a" }
+
     val keyBugsnagAPIKey = "BUGSNAG_API_KEY"
     manifestPlaceholders[keyBugsnagAPIKey] = System.getenv(keyBugsnagAPIKey).orEmpty()
 
