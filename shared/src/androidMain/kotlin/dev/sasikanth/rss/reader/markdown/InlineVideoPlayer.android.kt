@@ -20,12 +20,12 @@ package dev.sasikanth.rss.reader.markdown
 import android.annotation.SuppressLint
 import android.graphics.Color
 import android.view.ViewGroup
-import android.webkit.WebChromeClient
 import android.webkit.WebView
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.viewinterop.AndroidView
 import dev.sasikanth.rss.reader.core.network.utils.UrlUtils
+import dev.sasikanth.rss.reader.utils.FullscreenWebChromeClient
 
 internal actual fun canPlayVideoInline(url: String): Boolean = UrlUtils.youTubeVideoId(url) != null
 
@@ -47,7 +47,7 @@ internal actual fun InlineVideoPlayer(url: String, modifier: Modifier) {
         settings.javaScriptEnabled = true
         settings.domStorageEnabled = true
         settings.mediaPlaybackRequiresUserGesture = false
-        webChromeClient = WebChromeClient()
+        webChromeClient = FullscreenWebChromeClient(context).also { tag = it }
         // YouTube rejects embeds without a Referer (error 153), so the page is loaded with an
         // https origin that identifies the app.
         loadDataWithBaseURL(
@@ -60,6 +60,7 @@ internal actual fun InlineVideoPlayer(url: String, modifier: Modifier) {
       }
     },
     onRelease = { webView ->
+      (webView.tag as? FullscreenWebChromeClient)?.release()
       webView.stopLoading()
       webView.destroy()
     },

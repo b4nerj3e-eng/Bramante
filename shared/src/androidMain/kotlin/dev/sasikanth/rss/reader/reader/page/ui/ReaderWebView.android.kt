@@ -21,7 +21,6 @@ import android.annotation.SuppressLint
 import android.view.GestureDetector
 import android.view.MotionEvent
 import android.view.ViewGroup
-import android.webkit.WebChromeClient
 import android.webkit.WebResourceRequest
 import android.webkit.WebView
 import android.webkit.WebViewClient
@@ -33,6 +32,7 @@ import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.viewinterop.AndroidView
 import dev.sasikanth.rss.reader.reader.ui.LocalReaderScrollReporter
+import dev.sasikanth.rss.reader.utils.FullscreenWebChromeClient
 
 internal actual val isReaderWebViewSupported: Boolean = true
 
@@ -58,7 +58,7 @@ internal actual fun ReaderWebView(url: String, onDoubleTap: () -> Unit, modifier
         settings.useWideViewPort = true
         settings.builtInZoomControls = true
         settings.displayZoomControls = false
-        webChromeClient = WebChromeClient()
+        webChromeClient = FullscreenWebChromeClient(context).also { tag = it }
         webViewClient =
           object : WebViewClient() {
             override fun shouldOverrideUrlLoading(
@@ -93,6 +93,7 @@ internal actual fun ReaderWebView(url: String, onDoubleTap: () -> Unit, modifier
       }
     },
     onRelease = { webView ->
+      (webView.tag as? FullscreenWebChromeClient)?.release()
       webView.stopLoading()
       webView.destroy()
     },
