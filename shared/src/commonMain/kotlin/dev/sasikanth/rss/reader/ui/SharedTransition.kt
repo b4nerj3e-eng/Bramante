@@ -112,7 +112,7 @@ internal fun ResolvedPost.readerHeroCornerRadius(): Dp =
   when {
     !audioUrl.isNullOrBlank() -> 24.dp
     UrlUtils.videoProviderName(link) != null -> 20.dp
-    !imageUrl.isNullOrBlank() && UrlUtils.isUnconstrainedMedia(imageUrl!!) -> 8.dp
+    !imageUrl.isNullOrBlank() -> 0.dp
     else -> 28.dp
   }
 

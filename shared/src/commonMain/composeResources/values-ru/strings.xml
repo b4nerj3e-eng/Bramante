@@ -54,9 +54,9 @@
   <string name="bookmarksPlaceholder">Здесь будут появляться посты, добавленные в закладки 🔖</string>
   <string name="settings">Настройки</string>
   <string name="settingsAppearanceAndLayout">Appearance &amp; layout</string>
-  <string name="settingsAppearanceAndLayoutSubtitle">Customize how Twine looks</string>
+  <string name="settingsAppearanceAndLayoutSubtitle">Customize how Bramante looks</string>
   <string name="settingsFeaturesAndBehaviors">Features &amp; behaviors</string>
-  <string name="settingsFeaturesAndBehaviorsSubtitle">Customize how Twine works</string>
+  <string name="settingsFeaturesAndBehaviorsSubtitle">Customize how Bramante works</string>
   <string name="settingsServicesAndSync">Services &amp; sync</string>
   <string name="settingsServicesAndSyncSubtitle">Manage RSS services</string>
   <string name="settingsYourInsights">Your insights</string>
@@ -207,9 +207,9 @@
   <string name="homeViewModeDefault">По умолчанию</string>
   <string name="homeViewModeSimple">Простой</string>
   <string name="homeViewModeCompact">Компактный</string>
-  <string name="twinePremium">Подписка на Twine премиум</string>
+  <string name="twinePremium">Подписка на Bramante премиум</string>
   <string name="twinePremiumDesc">Переходите на премиум: открывайте все возможности приложения и стимулируйте его дальнейшее развитие.</string>
-  <string name="twinePremiumSubscribedDesc">Вы подписаны на Twine премиум. Спасибо за поддержку ❤️</string>
+  <string name="twinePremiumSubscribedDesc">Вы подписаны на Bramante премиум. Спасибо за поддержку ❤️</string>
   <string name="readerCustomisationsTypeface">Шрифт</string>
   <string name="themeVariantColorScheme">Color scheme</string>
   <string name="themeVariantDynamic">Dynamic</string>
@@ -240,7 +240,7 @@
   <string name="settingsSyncSignOut">Выйти</string>
   <string name="settingsCustomisations">Настройки внешнего вида</string>
   <string name="settingsAppIconTitle">Иконка приложения</string>
-  <string name="settingsAppIconSubtitle">Выберите, как Twine будет выглядеть на вашем домашнем экране</string>
+  <string name="settingsAppIconSubtitle">Выберите, как Bramante будет выглядеть на вашем домашнем экране</string>
   <string name="filter">Фильтр</string>
   <string name="freshRssLoginTitle">FreshRSS</string>
   <string name="freshRssUsername">Username</string>
@@ -261,7 +261,7 @@
   <string name="minifluxErrorLoginFailed">Login failed. Please check your credentials and URL.</string>
   <string name="minifluxErrorUnknown">An unknown error occurred</string>
   <string name="switchServiceTitle">Sign in with %1$s?</string>
-  <string name="switchServiceDescription">Twine will remove all %1$s data before proceeding. This includes all articles and bookmarks associated with %1$s.</string>
+  <string name="switchServiceDescription">Bramante will remove all %1$s data before proceeding. This includes all articles and bookmarks associated with %1$s.</string>
   <string name="settingsNotificationWarningAndroid">Проблемы с уведомлениями? Ваше устройство может закрывать приложение в фоновом режиме. Нажмите здесь, чтобы узнать, как это исправить.</string>
   <string name="onboardingGetStarted">Get started</string>
   <string name="onboardingSubtitle">Build your feed</string>
@@ -347,20 +347,20 @@
     <item quantity="many">%1$d words blocked</item>
     <item quantity="other">%1$d words blocked</item>
   </plurals>
-  <string name="premiumPaywallTitle">Unlock Twine Pro</string>
-  <string name="premiumPaywallSubtitle">Get access to all premium features and support the development of Twine.</string>
+  <string name="premiumPaywallTitle">Unlock Bramante Pro</string>
+  <string name="premiumPaywallSubtitle">Get access to all premium features and support the development of Bramante.</string>
   <string name="premiumPaywallFeature1Title">Unlimited feeds</string>
   <string name="premiumPaywallFeature1Desc">Add more than 30 feeds, and enable OPML importing.</string>
   <string name="premiumPaywallFeature2Title">Cloud sync</string>
   <string name="premiumPaywallFeature2Desc">Unlock Miniflux, FreshRSS and other cloud integrations.</string>
   <string name="premiumPaywallFeature3Title">Themes</string>
-  <string name="premiumPaywallFeature3Desc">Keep Twine dynamic or stick to your favorite color palette.</string>
+  <string name="premiumPaywallFeature3Desc">Keep Bramante dynamic or stick to your favorite color palette.</string>
   <string name="premiumPaywallFeature4Title">Widgets</string>
   <string name="premiumPaywallFeature4Desc">Get access to powerful home screen widgets.</string>
   <string name="premiumPaywallPrivacyPolicy">Privacy policy</string>
   <string name="premiumPaywallTermsOfService">Terms of service</string>
   <string name="premiumPaywallRestorePurchase">Restore purchase</string>
-  <string name="premiumPaywallGetTwinePro">Get Twine Pro</string>
+  <string name="premiumPaywallGetTwinePro">Get Bramante Pro</string>
   <string name="premiumPaywallYouArePro">You are a Pro member!</string>
   <string name="premiumPaywallPackageMonthly">1 Month</string>
   <string name="premiumPaywallPackageYearly">12 Months</string>

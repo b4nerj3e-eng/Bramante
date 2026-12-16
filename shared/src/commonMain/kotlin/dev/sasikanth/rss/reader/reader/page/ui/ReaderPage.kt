@@ -40,13 +40,16 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ColorProducer
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.TextLinkStyles
 import androidx.compose.ui.text.font.FontWeight
@@ -55,6 +58,7 @@ import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import coil3.compose.LocalPlatformContext
 import com.mikepenz.markdown.compose.LocalImageTransformer
 import com.mikepenz.markdown.compose.LocalMarkdownAnimations
 import com.mikepenz.markdown.compose.LocalMarkdownAnnotator
@@ -82,16 +86,20 @@ import dev.sasikanth.rss.reader.core.model.local.ThemeVariant
 import dev.sasikanth.rss.reader.home.ui.PostMetadataConfig
 import dev.sasikanth.rss.reader.markdown.CoilMarkdownTransformer
 import dev.sasikanth.rss.reader.markdown.LocalMarkdownAnnotatorSettings
+import dev.sasikanth.rss.reader.markdown.LocalMarkdownBlockImageBleed
 import dev.sasikanth.rss.reader.markdown.LocalMarkdownTextColorProducer
 import dev.sasikanth.rss.reader.markdown.LocalOnVideoClick
 import dev.sasikanth.rss.reader.markdown.LocalReaderContentWidth
 import dev.sasikanth.rss.reader.markdown.MarkdownVideo
 import dev.sasikanth.rss.reader.markdown.rememberAnnotatorSettings
 import dev.sasikanth.rss.reader.media.PlaybackState
+import dev.sasikanth.rss.reader.offline.isNetworkAvailable
 import dev.sasikanth.rss.reader.platform.LocalLinkHandler
 import dev.sasikanth.rss.reader.reader.ReaderContentType
 import dev.sasikanth.rss.reader.reader.ReaderScreenArgs
+import dev.sasikanth.rss.reader.reader.page.LocalReaderPreferences
 import dev.sasikanth.rss.reader.reader.page.ReaderPageViewModel
+import dev.sasikanth.rss.reader.reader.page.ReaderPreferences
 import dev.sasikanth.rss.reader.reader.page.ReaderProcessingProgress
 import dev.sasikanth.rss.reader.reader.ui.ImageClickEvent
 import dev.sasikanth.rss.reader.reader.ui.LocalOnImageClick
@@ -157,6 +165,21 @@ internal fun ReaderPage(
   val resolvedCoverArtUrl by pageViewModel.resolvedCoverArtUrl.collectAsStateWithLifecycle()
   val chapters by pageViewModel.chapters.collectAsStateWithLifecycle()
   val authors by pageViewModel.authors.collectAsStateWithLifecycle()
+  val readerPreferences by pageViewModel.readerPreferences.collectAsStateWithLifecycle()
+  val showWebView by pageViewModel.showWebView.collectAsStateWithLifecycle()
+  val displayTitle by pageViewModel.displayTitle.collectAsStateWithLifecycle()
+  val savedReadingPosition by pageViewModel.savedReadingPosition.collectAsStateWithLifecycle()
+  var mediaMenu by remember { mutableStateOf<ReaderMedia?>(null) }
+  val mediaHapticFeedback = LocalHapticFeedback.current
+  val onMediaLongPress: (ReaderMedia) -> Unit =
+    remember(mediaHapticFeedback) {
+      { media ->
+        mediaHapticFeedback.performHapticFeedback(HapticFeedbackType.LongPress)
+        mediaMenu = media
+      }
+    }
+
+  mediaMenu?.let { media -> ReaderMediaMenu(media = media, onDismiss = { mediaMenu = null }) }
 
   val linkHandler = LocalLinkHandler.current
   val coroutineScope = rememberCoroutineScope()
@@ -188,13 +211,29 @@ internal fun ReaderPage(
     markdownComponents = markdownComponents,
     onImageClick = onImageClick,
     onVideoClick = onVideoClick,
+    readerPreferences = readerPreferences,
+    onMediaLongPress = onMediaLongPress,
   ) { updateContentWidth ->
+    val platformContext = LocalPlatformContext.current
+    val isOnline = remember(readerPost.id) { platformContext.isNetworkAvailable() }
     Box(modifier = modifier.clipToBounds()) {
       when (contentType) {
+        ReaderContentType.Article if showWebView && isOnline -> {
+          ReaderWebView(
+            url = readerPost.link,
+            onDoubleTap = pageViewModel::toggleWebView,
+            modifier =
+              Modifier.fillMaxSize().padding(top = contentPaddingValues.calculateTopPadding()),
+          )
+        }
         ReaderContentType.Article -> {
           ArticleReaderPage(
             modifier = Modifier.fillMaxSize(),
-            readerPost = readerPost,
+            readerPost =
+              if (displayTitle == readerPost.title) readerPost
+              else readerPost.copy(title = displayTitle),
+            savedReadingPosition = savedReadingPosition,
+            onReadingPositionChanged = pageViewModel::onReadingPositionChanged,
             showFullArticle = showFullArticle,
             page = page,
             pagerState = pagerState,
@@ -214,6 +253,18 @@ internal fun ReaderPage(
             authors = authors,
             sharedElementScope = sharedElementScope,
             onBackdropVisibilityProviderChanged = onBackdropVisibilityProviderChanged,
+            onDoubleTap =
+              if (readerPreferences.doubleTapWebView && pageViewModel.canShowWebView) {
+                pageViewModel::toggleWebView
+              } else {
+                null
+              },
+            onTitleClick =
+              if (pageViewModel.canShowWebView) {
+                pageViewModel::openWebView
+              } else {
+                null
+              },
           )
         }
         is ReaderContentType.Podcast -> {
@@ -282,6 +333,8 @@ internal fun ProvideReaderMarkdownLocals(
   markdownComponents: MarkdownComponents,
   onImageClick: (ImageClickEvent) -> Unit,
   onVideoClick: (MarkdownVideo) -> Unit = {},
+  readerPreferences: ReaderPreferences = ReaderPreferences(),
+  onMediaLongPress: ((ReaderMedia) -> Unit)? = null,
   content: @Composable (updateContentWidth: (Dp) -> Unit) -> Unit,
 ) {
   val shouldBlockImage = LocalBlockImage.current
@@ -382,6 +435,8 @@ internal fun ProvideReaderMarkdownLocals(
         LocalMarkdownAnnotatorSettings provides annotatorSettings,
         LocalMarkdownTextColorProducer provides markdownTextColorProducer,
         LocalReaderContentWidth provides readerContentWidthProvider,
+        LocalReaderPreferences provides readerPreferences,
+        LocalOnMediaLongPress provides onMediaLongPress,
       ) {
         content(updateContentWidth)
       }
@@ -472,7 +527,9 @@ internal fun LazyListScope.readerMarkdownItems(
     contentType = { it.type.name },
   ) { node ->
     CompositionLocalProvider(
-      LocalImageSharedElementScopeKey provides "$postId:${node.markdownNodeKey()}"
+      LocalImageSharedElementScopeKey provides "$postId:${node.markdownNodeKey()}",
+      LocalMarkdownBlockImageBleed provides
+        if (node.type == MarkdownElementTypes.PARAGRAPH) horizontalPadding else 0.dp,
     ) {
       Box(modifier = Modifier.padding(horizontal = horizontalPadding).then(itemModifier)) {
         MarkdownElement(

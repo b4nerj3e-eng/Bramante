@@ -66,6 +66,7 @@ class ReaderApplication : Application(), Configuration.Provider {
                     refreshPolicy = appComponent.refreshPolicy,
                     settingsRepository = appComponent.settingsRepository,
                     newArticleNotifier = appComponent.newArticleNotifier,
+                    offlineImageDownloader = appComponent.offlineImageDownloader,
                   )
                 }
                 CloudSyncWorker::class.qualifiedName -> {

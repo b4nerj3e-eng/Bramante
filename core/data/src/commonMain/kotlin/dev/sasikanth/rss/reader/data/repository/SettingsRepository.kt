@@ -24,6 +24,7 @@ import androidx.datastore.preferences.core.floatPreferencesKey
 import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
+import androidx.datastore.preferences.core.stringSetPreferencesKey
 import dev.sasikanth.rss.reader.app.AppIcon
 import dev.sasikanth.rss.reader.app.AppInfo
 import dev.sasikanth.rss.reader.app.LegacyAppIcon
@@ -75,6 +76,14 @@ class SettingsRepository(
   private val appFontScaleFactorKey = floatPreferencesKey("app_font_scale")
   private val themeVariantKey = stringPreferencesKey("pref_theme_variant")
   private val blockImagesKey = booleanPreferencesKey("block_images")
+  private val doubleTapWebViewKey = booleanPreferencesKey("bramante_double_tap_web_view")
+  private val fullWidthImagesKey = booleanPreferencesKey("bramante_full_width_images")
+  private val inlineVideosKey = booleanPreferencesKey("bramante_inline_videos")
+  private val offlineImagesKey = booleanPreferencesKey("bramante_offline_images")
+  private val offlineWifiOnlyKey = booleanPreferencesKey("bramante_offline_wifi_only")
+  private val webViewFeedIdsKey = stringSetPreferencesKey("bramante_web_view_feed_ids")
+  private val readingPositionsKey = stringSetPreferencesKey("bramante_reading_positions")
+  private val translateFeedIdsKey = stringSetPreferencesKey("bramante_translate_feed_ids")
   private val enableNotificationsKey = booleanPreferencesKey("enable_notifications")
   private val groupByFeedNotificationsKey = booleanPreferencesKey("group_by_feed_notifications")
   private val downloadFullContentKey = booleanPreferencesKey("download_full_content")
@@ -237,6 +246,43 @@ class SettingsRepository(
   val blockImages: Flow<Boolean> =
     dataStore.data
       .map { preferences -> preferences[blockImagesKey] ?: false }
+      .distinctUntilChanged()
+
+  val doubleTapWebView: Flow<Boolean> =
+    dataStore.data
+      .map { preferences -> preferences[doubleTapWebViewKey] ?: true }
+      .distinctUntilChanged()
+
+  val fullWidthImages: Flow<Boolean> =
+    dataStore.data
+      .map { preferences -> preferences[fullWidthImagesKey] ?: true }
+      .distinctUntilChanged()
+
+  val inlineVideos: Flow<Boolean> =
+    dataStore.data
+      .map { preferences -> preferences[inlineVideosKey] ?: true }
+      .distinctUntilChanged()
+
+  val offlineImages: Flow<Boolean> =
+    dataStore.data
+      .map { preferences -> preferences[offlineImagesKey] ?: true }
+      .distinctUntilChanged()
+
+  val offlineWifiOnly: Flow<Boolean> =
+    dataStore.data
+      .map { preferences -> preferences[offlineWifiOnlyKey] ?: true }
+      .distinctUntilChanged()
+
+  /** Feeds whose articles open in the web view instead of the feed content. */
+  val webViewFeedIds: Flow<Set<String>> =
+    dataStore.data
+      .map { preferences -> preferences[webViewFeedIdsKey].orEmpty() }
+      .distinctUntilChanged()
+
+  /** Feeds whose articles are translated to Spanish when opened. */
+  val translateFeedIds: Flow<Set<String>> =
+    dataStore.data
+      .map { preferences -> preferences[translateFeedIdsKey].orEmpty() }
       .distinctUntilChanged()
 
   val enableNotifications: Flow<Boolean> =
@@ -434,6 +480,79 @@ class SettingsRepository(
     dataStore.edit { preferences -> preferences[blockImagesKey] = value }
   }
 
+  suspend fun toggleDoubleTapWebView(value: Boolean) {
+    dataStore.edit { preferences -> preferences[doubleTapWebViewKey] = value }
+  }
+
+  suspend fun toggleFullWidthImages(value: Boolean) {
+    dataStore.edit { preferences -> preferences[fullWidthImagesKey] = value }
+  }
+
+  suspend fun toggleInlineVideos(value: Boolean) {
+    dataStore.edit { preferences -> preferences[inlineVideosKey] = value }
+  }
+
+  suspend fun toggleOfflineImages(value: Boolean) {
+    dataStore.edit { preferences -> preferences[offlineImagesKey] = value }
+  }
+
+  suspend fun toggleOfflineWifiOnly(value: Boolean) {
+    dataStore.edit { preferences -> preferences[offlineWifiOnlyKey] = value }
+  }
+
+  suspend fun setFeedOpensInWebView(feedId: String, openInWebView: Boolean) {
+    dataStore.edit { preferences ->
+      val current = preferences[webViewFeedIdsKey].orEmpty()
+      preferences[webViewFeedIdsKey] = if (openInWebView) current + feedId else current - feedId
+    }
+  }
+
+  /** Returns the saved list item index and scroll offset for [postId], if any. */
+  suspend fun readingPosition(postId: String): Pair<Int, Int>? {
+    val entries = dataStore.data.first()[readingPositionsKey].orEmpty()
+    return entries.firstNotNullOfOrNull { entry ->
+      val parts = entry.split(READING_POSITION_SEPARATOR)
+      if (parts.size == 4 && parts[0] == postId) {
+        val index = parts[1].toIntOrNull()
+        val offset = parts[2].toIntOrNull()
+        if (index != null && offset != null) index to offset else null
+      } else {
+        null
+      }
+    }
+  }
+
+  suspend fun saveReadingPosition(postId: String, index: Int, offset: Int) {
+    val now = Clock.System.now().toEpochMilliseconds()
+    dataStore.edit { preferences ->
+      val others =
+        preferences[readingPositionsKey].orEmpty().filterNot {
+          it.startsWith(postId + READING_POSITION_SEPARATOR)
+        }
+      val kept =
+        others
+          .sortedByDescending { it.substringAfterLast(READING_POSITION_SEPARATOR).toLongOrNull() }
+          .take(MAX_READING_POSITIONS - 1)
+      preferences[readingPositionsKey] =
+        (kept + listOf(postId, index, offset, now).joinToString(READING_POSITION_SEPARATOR)).toSet()
+    }
+  }
+
+  suspend fun clearReadingPosition(postId: String) {
+    dataStore.edit { preferences ->
+      val current = preferences[readingPositionsKey].orEmpty()
+      val updated = current.filterNot { it.startsWith(postId + READING_POSITION_SEPARATOR) }.toSet()
+      if (updated.size != current.size) preferences[readingPositionsKey] = updated
+    }
+  }
+
+  suspend fun setFeedTranslates(feedId: String, translate: Boolean) {
+    dataStore.edit { preferences ->
+      val current = preferences[translateFeedIdsKey].orEmpty()
+      preferences[translateFeedIdsKey] = if (translate) current + feedId else current - feedId
+    }
+  }
+
   suspend fun toggleNotifications(value: Boolean) {
     dataStore.edit { preferences -> preferences[enableNotificationsKey] = value }
   }
@@ -487,6 +606,54 @@ class SettingsRepository(
   suspend fun updateDailyReadingGoal(goal: Int) {
     dataStore.edit { preferences -> preferences[dailyReadingGoalKey] = goal.coerceIn(0, 100) }
   }
+
+  /** Every stored preference by key name, leaving out the ones tied to this install. */
+  suspend fun preferencesForBackup(): Map<String, Any> {
+    return dataStore.data
+      .first()
+      .asMap()
+      .mapKeys { (key, _) -> key.name }
+      .filterKeys { it !in preferencesExcludedFromBackup }
+  }
+
+  suspend fun restorePreferencesFromBackup(values: Map<String, Any>) {
+    dataStore.edit { preferences ->
+      values.forEach { (name, value) ->
+        if (name in preferencesExcludedFromBackup) return@forEach
+        @Suppress("UNCHECKED_CAST")
+        when (value) {
+          is Boolean -> preferences[booleanPreferencesKey(name)] = value
+          is Int -> preferences[intPreferencesKey(name)] = value
+          is Long -> preferences[longPreferencesKey(name)] = value
+          is Float -> preferences[floatPreferencesKey(name)] = value
+          is String -> preferences[stringPreferencesKey(name)] = value
+          is Set<*> -> preferences[stringSetPreferencesKey(name)] = value as Set<String>
+        }
+      }
+    }
+  }
+
+  suspend fun replaceFeedViewPreferences(
+    webViewFeedIds: Set<String>,
+    translateFeedIds: Set<String>,
+  ) {
+    dataStore.edit { preferences ->
+      preferences[webViewFeedIdsKey] = preferences[webViewFeedIdsKey].orEmpty() + webViewFeedIds
+      preferences[translateFeedIdsKey] =
+        preferences[translateFeedIdsKey].orEmpty() + translateFeedIds
+    }
+  }
+
+  private val preferencesExcludedFromBackup: Set<String>
+    get() =
+      setOf(
+        webViewFeedIdsKey.name,
+        translateFeedIdsKey.name,
+        readingPositionsKey.name,
+        installDateKey.name,
+        userSessionCountKey.name,
+        lastReviewPromptDateKey.name,
+      )
 
   suspend fun clear() {
     dataStore.edit { it.clear() }
@@ -694,3 +861,6 @@ val AppFont.isPremium: Boolean
       AppFont.GoogleSans -> true
       else -> false
     }
+
+private const val READING_POSITION_SEPARATOR = "\t"
+private const val MAX_READING_POSITIONS = 300

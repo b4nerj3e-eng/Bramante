@@ -66,6 +66,8 @@ bytedeco-javacpp = "1.5.10"
 jna = "5.19.1"
 
 [libraries]
+mlkit-translate = { module = "com.google.mlkit:translate", version = "17.0.3" }
+mlkit-languageid = { module = "com.google.mlkit:language-id", version = "17.0.6" }
 bytedeco-ffmpeg = { module = "org.bytedeco:ffmpeg", version.ref = "bytedeco-ffmpeg" }
 bytedeco-javacpp = { module = "org.bytedeco:javacpp", version.ref = "bytedeco-javacpp" }
 htmlunit = { module = "org.htmlunit:htmlunit", version.ref = "htmlunit" }

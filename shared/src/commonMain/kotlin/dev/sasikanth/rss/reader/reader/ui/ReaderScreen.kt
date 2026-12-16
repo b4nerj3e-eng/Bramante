@@ -22,6 +22,7 @@ import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.SizeTransform
 import androidx.compose.animation.core.Transition
 import androidx.compose.animation.core.VisibilityThreshold
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.expandIn
 import androidx.compose.animation.fadeIn
@@ -49,6 +50,7 @@ import androidx.compose.foundation.layout.requiredHeightIn
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.wrapContentHeight
 import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.PagerDefaults
 import androidx.compose.foundation.pager.PagerState
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.text.BasicText
@@ -87,15 +89,21 @@ import androidx.compose.ui.graphics.ColorProducer
 import androidx.compose.ui.graphics.drawOutline
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.type
+import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.LocalUriHandler
+import androidx.compose.ui.platform.LocalViewConfiguration
 import androidx.compose.ui.platform.UriHandler
+import androidx.compose.ui.platform.ViewConfiguration
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.LayoutDirection
@@ -139,6 +147,8 @@ import dev.sasikanth.rss.reader.reader.ReaderEvent
 import dev.sasikanth.rss.reader.reader.ReaderPanelContent
 import dev.sasikanth.rss.reader.reader.ReaderViewModel
 import dev.sasikanth.rss.reader.reader.page.ReaderPageViewModel
+import dev.sasikanth.rss.reader.reader.page.ReaderTranslation
+import dev.sasikanth.rss.reader.reader.page.ReaderTranslationMessage
 import dev.sasikanth.rss.reader.reader.page.ui.MediaControls
 import dev.sasikanth.rss.reader.reader.page.ui.ReaderPage
 import dev.sasikanth.rss.reader.reader.page.ui.ReaderSleepTimerContent
@@ -192,6 +202,7 @@ import kotlinx.coroutines.FlowPreview
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.debounce
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
@@ -204,6 +215,9 @@ import twine.shared.generated.resources.buttonGoBack
 import twine.shared.generated.resources.readerCollapseScreen
 import twine.shared.generated.resources.readerExpandScreen
 import twine.shared.generated.resources.readerPageCount
+import twine.shared.generated.resources.readerTranslationAlreadySpanish
+import twine.shared.generated.resources.readerTranslationFailed
+import twine.shared.generated.resources.readerTranslationUnsupported
 
 private val ReaderActionsPanelShape = SmoothRoundedCornerShape(36.dp)
 private val PanelDarkMaterialColorScheme = darkColorScheme()
@@ -278,6 +292,21 @@ internal fun ReaderScreen(
       hasInitialPost = initialPost != null,
     )
   val pagerState = rememberPagerState(initialPage = state.activePostIndex) { effectivePageCount }
+  val baseViewConfiguration = LocalViewConfiguration.current
+  val pagerViewConfiguration =
+    remember(baseViewConfiguration) { ReaderPagerViewConfiguration(baseViewConfiguration) }
+  val barVisibilityThresholdPx = with(LocalDensity.current) { 24.dp.toPx() }
+  val barVisibility =
+    remember(barVisibilityThresholdPx) { ReaderBarVisibility(barVisibilityThresholdPx) }
+  LaunchedEffect(pagerState, barVisibility) {
+    snapshotFlow { pagerState.settledPage }.collect { barVisibility.show() }
+  }
+  val pagerHapticFeedback = LocalHapticFeedback.current
+  LaunchedEffect(pagerState, pagerHapticFeedback) {
+    snapshotFlow { pagerState.currentPage }
+      .drop(1)
+      .collect { pagerHapticFeedback.performHapticFeedback(HapticFeedbackType.SegmentTick) }
+  }
   val exitScreen by viewModel.exitScreen.collectAsStateWithLifecycle(false)
   val navTransition = LocalNavAnimatedContentScopeOrNull.current?.transition
   val sharedTransitionScope = LocalSharedTransitionScope.current
@@ -1102,120 +1131,143 @@ internal fun ReaderScreen(
                   )
                 }
 
-                Box(modifier = Modifier.fillMaxSize().padding(start = startInset, end = endInset)) {
-                  HorizontalPager(
-                    modifier =
-                      Modifier.widthIn(max = readerContentMaxWidth)
-                        .fillMaxSize()
-                        .align(Alignment.Center),
-                    state = pagerState,
-                    overscrollEffect = null,
-                    beyondViewportPageCount = if (hasInitialTransitionSettled) 1 else 0,
-                    key = { page ->
-                      resolveReaderPagePost(
-                          page = page,
-                          pagedItemCount = posts.itemCount,
-                          getPagedPost = { index -> runCatching { posts.peek(index) }.getOrNull() },
-                          initialPost = initialPost,
-                          targetInitialPage = targetInitialPage,
-                        )
-                        ?.let { it.id + it.sourceId } ?: page
-                    },
-                  ) { page ->
-                    val readerPost =
-                      if (page in 0 until posts.itemCount) {
-                        posts[page] ?: initialPost?.takeIf { page == targetInitialPage }
-                      } else {
-                        initialPost?.takeIf { page == targetInitialPage }
-                      }
+                Box(
+                  modifier =
+                    Modifier.fillMaxSize()
+                      .padding(start = startInset, end = endInset)
+                      .nestedScroll(barVisibility.nestedScrollConnection)
+                ) {
+                  CompositionLocalProvider(LocalViewConfiguration provides pagerViewConfiguration) {
+                    HorizontalPager(
+                      modifier =
+                        Modifier.widthIn(max = readerContentMaxWidth)
+                          .fillMaxSize()
+                          .align(Alignment.Center),
+                      state = pagerState,
+                      overscrollEffect = null,
+                      flingBehavior =
+                        DampedFlingBehavior(
+                          base =
+                            PagerDefaults.flingBehavior(
+                              state = pagerState,
+                              snapPositionalThreshold = READER_PAGER_SNAP_THRESHOLD,
+                            ),
+                          velocityFactor = READER_PAGER_FLING_VELOCITY_FACTOR,
+                        ),
+                      beyondViewportPageCount = if (hasInitialTransitionSettled) 1 else 0,
+                      key = { page ->
+                        resolveReaderPagePost(
+                            page = page,
+                            pagedItemCount = posts.itemCount,
+                            getPagedPost = { index ->
+                              runCatching { posts.peek(index) }.getOrNull()
+                            },
+                            initialPost = initialPost,
+                            targetInitialPage = targetInitialPage,
+                          )
+                          ?.let { it.id + it.sourceId } ?: page
+                      },
+                    ) { page ->
+                      CompositionLocalProvider(
+                        LocalViewConfiguration provides baseViewConfiguration,
+                        LocalReaderScrollReporter provides barVisibility::onContentScroll,
+                      ) {
+                        val readerPost =
+                          if (page in 0 until posts.itemCount) {
+                            posts[page] ?: initialPost?.takeIf { page == targetInitialPage }
+                          } else {
+                            initialPost?.takeIf { page == targetInitialPage }
+                          }
 
-                    if (readerPost != null) {
-                      val pageViewModel = pageViewModelFactory.invoke(readerPost)
-                      val showFullArticle by
-                        pageViewModel.showFullArticle.collectAsStateWithLifecycle()
+                        if (readerPost != null) {
+                          val pageViewModel = pageViewModelFactory.invoke(readerPost)
+                          val showFullArticle by
+                            pageViewModel.showFullArticle.collectAsStateWithLifecycle()
 
-                      DisposableEffect(readerPost.id) {
-                        onDispose {
-                          podcastHeroVisibility.remove(readerPost.id)
-                          pageBackdropVisibilityProviders.remove(readerPost.id)
-                          enrichedPodcastArtworkUrls.remove(readerPost.id)
+                          DisposableEffect(readerPost.id) {
+                            onDispose {
+                              podcastHeroVisibility.remove(readerPost.id)
+                              pageBackdropVisibilityProviders.remove(readerPost.id)
+                              enrichedPodcastArtworkUrls.remove(readerPost.id)
+                            }
+                          }
+
+                          ReaderPage(
+                            modifier = Modifier.fillMaxSize(),
+                            contentPaddingValues = readerContentPadding,
+                            pageViewModel = pageViewModel,
+                            readerPost = readerPost,
+                            showFullArticle = showFullArticle,
+                            page = page,
+                            pagerState = pagerState,
+                            markdownComponents = markdownComponents,
+                            playbackStateFlow = viewModel.playbackState,
+                            isDarkTheme = isDarkTheme,
+                            themeVariant = effectiveThemeVariant,
+                            fromScreen = state.fromScreen,
+                            sharedElementScope =
+                              if (page == pagerState.currentPage) readerSharedScope else null,
+                            onBookmarkClick = {
+                              viewModel.dispatch(
+                                ReaderEvent.TogglePostBookmark(
+                                  postId = readerPost.id,
+                                  currentBookmarkStatus = readerPost.bookmarked,
+                                )
+                              )
+                            },
+                            onMarkAsUnread = {
+                              viewModel.dispatch(ReaderEvent.OnMarkAsUnread(postId = readerPost.id))
+                            },
+                            onTogglePostRead = {
+                              viewModel.dispatch(
+                                ReaderEvent.TogglePostReadStatus(
+                                  postId = readerPost.id,
+                                  currentReadStatus = readerPost.read,
+                                )
+                              )
+                            },
+                            onImageClick = onImageClick,
+                            onWatchVideo = { url -> handleWatchVideo(url, false) },
+                            onVideoClick = { video -> handleWatchVideo(video.src, video.isDirect) },
+                            onOpenWebsite = {
+                              coroutineScope.launch { linkHandler.openLink(readerPost.link) }
+                            },
+                            onPauseAudio = viewModel::pauseAudio,
+                            onResumeAudio = viewModel::resumeAudio,
+                            onSeekAudio = viewModel::seekAudio,
+                            onSeekForward = viewModel::seekForward,
+                            onSeekBackward = viewModel::seekBackward,
+                            onPlaybackSpeedChange = viewModel::setPlaybackSpeed,
+                            onOpenSleepTimer = {
+                              viewModel.dispatch(
+                                ReaderEvent.ShowPanelContent(
+                                  ReaderPanelContent.SleepTimer(
+                                    targetPostId = readerPost.id,
+                                    openedFromPlayer = false,
+                                  )
+                                )
+                              )
+                            },
+                            onHeroVisibilityChanged = { visible ->
+                              podcastHeroVisibility[readerPost.id] = visible
+                            },
+                            onBackdropVisibilityProviderChanged = { provider ->
+                              if (provider != null) {
+                                pageBackdropVisibilityProviders[readerPost.id] = provider
+                              } else {
+                                pageBackdropVisibilityProviders.remove(readerPost.id)
+                              }
+                            },
+                            onResolvedCoverArtUrlChanged = { url ->
+                              if (!url.isNullOrBlank()) {
+                                enrichedPodcastArtworkUrls[readerPost.id] = url
+                              } else {
+                                enrichedPodcastArtworkUrls.remove(readerPost.id)
+                              }
+                            },
+                          )
                         }
                       }
-
-                      ReaderPage(
-                        modifier = Modifier.fillMaxSize(),
-                        contentPaddingValues = readerContentPadding,
-                        pageViewModel = pageViewModel,
-                        readerPost = readerPost,
-                        showFullArticle = showFullArticle,
-                        page = page,
-                        pagerState = pagerState,
-                        markdownComponents = markdownComponents,
-                        playbackStateFlow = viewModel.playbackState,
-                        isDarkTheme = isDarkTheme,
-                        themeVariant = effectiveThemeVariant,
-                        fromScreen = state.fromScreen,
-                        sharedElementScope =
-                          if (page == pagerState.currentPage) readerSharedScope else null,
-                        onBookmarkClick = {
-                          viewModel.dispatch(
-                            ReaderEvent.TogglePostBookmark(
-                              postId = readerPost.id,
-                              currentBookmarkStatus = readerPost.bookmarked,
-                            )
-                          )
-                        },
-                        onMarkAsUnread = {
-                          viewModel.dispatch(ReaderEvent.OnMarkAsUnread(postId = readerPost.id))
-                        },
-                        onTogglePostRead = {
-                          viewModel.dispatch(
-                            ReaderEvent.TogglePostReadStatus(
-                              postId = readerPost.id,
-                              currentReadStatus = readerPost.read,
-                            )
-                          )
-                        },
-                        onImageClick = onImageClick,
-                        onWatchVideo = { url -> handleWatchVideo(url, false) },
-                        onVideoClick = { video -> handleWatchVideo(video.src, video.isDirect) },
-                        onOpenWebsite = {
-                          coroutineScope.launch { linkHandler.openLink(readerPost.link) }
-                        },
-                        onPauseAudio = viewModel::pauseAudio,
-                        onResumeAudio = viewModel::resumeAudio,
-                        onSeekAudio = viewModel::seekAudio,
-                        onSeekForward = viewModel::seekForward,
-                        onSeekBackward = viewModel::seekBackward,
-                        onPlaybackSpeedChange = viewModel::setPlaybackSpeed,
-                        onOpenSleepTimer = {
-                          viewModel.dispatch(
-                            ReaderEvent.ShowPanelContent(
-                              ReaderPanelContent.SleepTimer(
-                                targetPostId = readerPost.id,
-                                openedFromPlayer = false,
-                              )
-                            )
-                          )
-                        },
-                        onHeroVisibilityChanged = { visible ->
-                          podcastHeroVisibility[readerPost.id] = visible
-                        },
-                        onBackdropVisibilityProviderChanged = { provider ->
-                          if (provider != null) {
-                            pageBackdropVisibilityProviders[readerPost.id] = provider
-                          } else {
-                            pageBackdropVisibilityProviders.remove(readerPost.id)
-                          }
-                        },
-                        onResolvedCoverArtUrlChanged = { url ->
-                          if (!url.isNullOrBlank()) {
-                            enrichedPodcastArtworkUrls[readerPost.id] = url
-                          } else {
-                            enrichedPodcastArtworkUrls.remove(readerPost.id)
-                          }
-                        },
-                      )
                     }
                   }
                 }
@@ -1234,10 +1286,25 @@ internal fun ReaderScreen(
             }
 
             if (settledPost != null && settledPageViewModel != null) {
+              val barHiddenFraction =
+                animateFloatAsState(
+                  targetValue =
+                    if (
+                      barVisibility.isVisible || state.panelContent != ReaderPanelContent.Actions
+                    ) {
+                      0f
+                    } else {
+                      1f
+                    },
+                  label = "readerBarHiddenFraction",
+                )
               ReaderSettledActionsPanel(
                 modifier =
                   Modifier.align(Alignment.BottomCenter)
-                    .padding(start = startInset, end = endInset),
+                    .padding(start = startInset, end = endInset)
+                    .graphicsLayer {
+                      translationY = barHiddenFraction.value * (size.height + 48.dp.toPx())
+                    },
                 sharedPillTransition =
                   rememberFloatingBottomBarSharedTransition(enabled = isReaderSharedChromeEnabled),
                 settledPost = settledPost,
@@ -1351,6 +1418,24 @@ private fun ReaderSettledActionsPanel(
   val linkHandler = LocalLinkHandler.current
   val coroutineScope = rememberCoroutineScope()
   val handleWatchVideo = rememberWatchVideoHandler(viewModel = viewModel)
+  val translation by settledPageViewModel.translation.collectAsStateWithLifecycle()
+  val snackbarHostState = LocalSnackbarHostState.current
+  val translationAlreadySpanish = stringResource(Res.string.readerTranslationAlreadySpanish)
+  val translationUnsupported = stringResource(Res.string.readerTranslationUnsupported)
+  val translationFailed = stringResource(Res.string.readerTranslationFailed)
+  LaunchedEffect(settledPageViewModel) {
+    settledPageViewModel.translationMessages.collect { message ->
+      snackbarHostState.showSnackbar(
+        when (message) {
+          ReaderTranslationMessage.AlreadyInSpanish -> translationAlreadySpanish
+          ReaderTranslationMessage.UnsupportedLanguage -> translationUnsupported
+          is ReaderTranslationMessage.Failed ->
+            if (message.reason.isNullOrBlank()) translationFailed
+            else "$translationFailed (${message.reason})"
+        }
+      )
+    }
+  }
 
   ReaderActionsPanel(
     modifier = modifier,
@@ -1415,6 +1500,29 @@ private fun ReaderSettledActionsPanel(
     onFontLineHeightFactorChange = { factor ->
       viewModel.dispatch(ReaderEvent.UpdateFontLineHeightFactor(factor))
     },
+    onBookmarkClick = {
+      viewModel.dispatch(
+        ReaderEvent.TogglePostBookmark(
+          postId = settledPost.id,
+          currentBookmarkStatus = settledPost.bookmarked,
+        )
+      )
+    },
+    translation = translation,
+    onTranslateClick =
+      if (settledPageViewModel.contentType is ReaderContentType.Article) {
+        settledPageViewModel::toggleTranslation
+      } else {
+        null
+      },
+    onToggleReadClick = {
+      viewModel.dispatch(
+        ReaderEvent.TogglePostReadStatus(
+          postId = settledPost.id,
+          currentReadStatus = settledPost.read,
+        )
+      )
+    },
   )
 }
 
@@ -1458,6 +1566,10 @@ private fun ReaderActionsPanel(
   modifier: Modifier = Modifier,
   sharedPillTransition: FloatingBottomBarSharedTransition = FloatingBottomBarSharedTransition.None,
   overriddenColorScheme: AppColorScheme? = null,
+  onBookmarkClick: (() -> Unit)? = null,
+  onToggleReadClick: (() -> Unit)? = null,
+  translation: ReaderTranslation = ReaderTranslation.Original,
+  onTranslateClick: (() -> Unit)? = null,
 ) {
   val colorScheme = AppTheme.colorScheme
   val settledPostId = settledPost.id
@@ -1703,6 +1815,12 @@ private fun ReaderActionsPanel(
                     }
                   },
                   onExpandPlayerClick = { openPlayer(settledPostId) },
+                  postBookmarked = settledPost.bookmarked,
+                  postRead = settledPost.read,
+                  onBookmarkClick = onBookmarkClick,
+                  onToggleReadClick = onToggleReadClick,
+                  translation = translation,
+                  onTranslateClick = onTranslateClick,
                 )
               }
             }
@@ -2003,3 +2121,16 @@ private fun readerActionsPanelBottomInset(): Dp =
   } else {
     WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding().coerceAtLeast(16.dp)
   }
+
+private const val READER_PAGER_SNAP_THRESHOLD = 0.5f
+private const val READER_PAGER_FLING_VELOCITY_FACTOR = 0.5f
+
+/**
+ * Requires a longer horizontal drag before the reader pager takes over a gesture, so vertical
+ * scrolling with a slight sideways motion doesn't switch articles.
+ */
+private class ReaderPagerViewConfiguration(private val base: ViewConfiguration) :
+  ViewConfiguration by base {
+  override val touchSlop: Float
+    get() = base.touchSlop * 4f
+}

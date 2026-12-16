@@ -19,7 +19,7 @@ package dev.sasikanth.rss.reader.markdown
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
@@ -37,7 +37,10 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -52,6 +55,9 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import dev.sasikanth.rss.reader.components.image.AsyncImage
 import dev.sasikanth.rss.reader.core.network.utils.UrlUtils
+import dev.sasikanth.rss.reader.reader.page.LocalReaderPreferences
+import dev.sasikanth.rss.reader.reader.page.ui.LocalOnMediaLongPress
+import dev.sasikanth.rss.reader.reader.page.ui.ReaderMedia
 import dev.sasikanth.rss.reader.resources.icons.Play
 import dev.sasikanth.rss.reader.resources.icons.TwineIcons
 import dev.sasikanth.rss.reader.ui.SmoothRoundedCornerShape
@@ -118,19 +124,40 @@ internal fun ReaderMarkdownVideoCard(
         ?: UrlUtils.youTubeThumbnail(video.src)
     }
   val providerLabel = remember(video.src) { UrlUtils.videoProviderName(video.src) ?: "Video" }
+  val inlineVideos = LocalReaderPreferences.current.inlineVideos
+  val onMediaLongPress = LocalOnMediaLongPress.current
+  val canPlayInline =
+    remember(video.src, inlineVideos) { inlineVideos && canPlayVideoInline(video.src) }
+  var playInline by remember(video.src) { mutableStateOf(false) }
+  val cardModifier =
+    modifier
+      .padding(vertical = 8.dp)
+      .widthIn(max = 840.dp)
+      .fillMaxWidth()
+      .aspectRatio(16f / 9f)
+      .clip(VideoCardShape)
+      .background(Color.Black)
+
+  if (playInline) {
+    InlineVideoPlayer(url = video.src, modifier = cardModifier)
+    return
+  }
 
   DisableSelection {
     Box(
       modifier =
-        modifier
-          .padding(vertical = 8.dp)
-          .widthIn(max = 840.dp)
-          .fillMaxWidth()
-          .aspectRatio(16f / 9f)
-          .clip(VideoCardShape)
-          .background(Color.Black)
+        cardModifier
           .semantics { role = Role.Button }
-          .clickable(onClickLabel = video.title ?: watchLabel) { onVideoClick(video) }
+          .combinedClickable(
+            onClickLabel = video.title ?: watchLabel,
+            onLongClick = onMediaLongPress?.let { { it(ReaderMedia.Video(video.src)) } },
+          ) {
+            if (canPlayInline) {
+              playInline = true
+            } else {
+              onVideoClick(video)
+            }
+          }
     ) {
       if (!thumbnailUrl.isNullOrBlank() && !shouldBlockImage) {
         AsyncImage(

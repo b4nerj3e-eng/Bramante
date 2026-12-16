@@ -31,6 +31,8 @@ import kotlinx.coroutines.IO
 import me.tatarka.inject.annotations.Provides
 import okio.Path.Companion.toPath
 
+private const val IMAGE_DISK_CACHE_MAX_BYTES = 1024L * 1024L * 1024L
+
 private val sharedImageDecoderDispatcher = Dispatchers.IO.limitedParallelism(4)
 
 expect interface ImageLoaderPlatformComponent
@@ -55,6 +57,7 @@ interface ImageLoaderComponent : ImageLoaderPlatformComponent {
         DiskCache.Builder()
           .directory(appInfo.cachePath().toPath().resolve("dev_sasikanth_rss_reader_images_cache"))
           .maxSizePercent(0.05)
+          .maximumMaxSizeBytes(IMAGE_DISK_CACHE_MAX_BYTES)
           .build()
       }
       .build()

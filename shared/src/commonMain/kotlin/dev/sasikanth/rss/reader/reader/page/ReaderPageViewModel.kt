@@ -31,24 +31,32 @@ import dev.sasikanth.rss.reader.core.model.local.filterDisplayAuthors
 import dev.sasikanth.rss.reader.core.model.local.sanitizeReadabilityByline
 import dev.sasikanth.rss.reader.core.network.FullArticleFetcher
 import dev.sasikanth.rss.reader.data.repository.PostContentRepository
+import dev.sasikanth.rss.reader.data.repository.SettingsRepository
 import dev.sasikanth.rss.reader.data.sync.PodcastChaptersCoordinator
 import dev.sasikanth.rss.reader.data.sync.PodcastCoverArtCoordinator
 import dev.sasikanth.rss.reader.media.AudioPlayer
 import dev.sasikanth.rss.reader.reader.ReaderContentType
 import dev.sasikanth.rss.reader.reader.classifyReaderContent
 import dev.sasikanth.rss.reader.reader.extractTimestampChapters
+import dev.sasikanth.rss.reader.reader.page.ui.isReaderWebViewSupported
 import dev.sasikanth.rss.reader.reader.redability.ReadabilityRunner
 import dev.sasikanth.rss.reader.reader.redability.fallbackReadabilityResult
 import dev.sasikanth.rss.reader.reader.resolvePodcastHeroArtworkUrl
+import dev.sasikanth.rss.reader.translation.MarkdownTranslationPlan
+import dev.sasikanth.rss.reader.translation.TranslationOutcome
+import dev.sasikanth.rss.reader.translation.translateToSpanish
 import dev.sasikanth.rss.reader.util.DispatchersProvider
 import kotlin.coroutines.cancellation.CancellationException
 import kotlin.time.Duration.Companion.seconds
+import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.filter
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.firstOrNull
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.launchIn
@@ -74,6 +82,7 @@ private val SharedMarkdownParser =
 class ReaderPageViewModel(
   private val dispatchersProvider: DispatchersProvider,
   private val postContentRepository: PostContentRepository,
+  private val settingsRepository: SettingsRepository,
   private val fullArticleFetcher: FullArticleFetcher,
   private val readabilityRunner: ReadabilityRunner,
   private val podcastCoverArtCoordinator: PodcastCoverArtCoordinator,
@@ -88,8 +97,40 @@ class ReaderPageViewModel(
   val resolvedCoverArtUrl: StateFlow<String?> = _resolvedCoverArtUrl
 
   private val _contentState = MutableStateFlow("")
+
+  private var hasCheckedRememberedTranslation = false
+
+  private val _savedReadingPosition =
+    MutableStateFlow<SavedReadingPosition>(SavedReadingPosition.Loading)
+  val savedReadingPosition: StateFlow<SavedReadingPosition> = _savedReadingPosition
+
+  fun onReadingPositionChanged(index: Int, offset: Int) {
+    viewModelScope.launch {
+      if (index <= 0) {
+        settingsRepository.clearReadingPosition(readerPost.id)
+      } else {
+        settingsRepository.saveReadingPosition(readerPost.id, index, offset)
+      }
+    }
+  }
+
+  private val _translation = MutableStateFlow<ReaderTranslation>(ReaderTranslation.Original)
+  val translation: StateFlow<ReaderTranslation> = _translation
+
+  private val _translationMessages = MutableSharedFlow<ReaderTranslationMessage>()
+  val translationMessages: SharedFlow<ReaderTranslationMessage> = _translationMessages
+
+  val displayTitle: StateFlow<String> =
+    _translation
+      .map { translation ->
+        (translation as? ReaderTranslation.Translated)?.title ?: readerPost.title
+      }
+      .stateIn(viewModelScope, SharingStarted.Eagerly, readerPost.title)
+
   val contentState =
-    _contentState
+    combine(_contentState, _translation) { content, translation ->
+        (translation as? ReaderTranslation.Translated)?.markdown ?: content
+      }
       .filter { it.isNotBlank() }
       .distinctUntilChanged()
       .mapLatest { content ->
@@ -163,7 +204,38 @@ class ReaderPageViewModel(
     MutableStateFlow(readerPost.alwaysFetchFullArticle && canLoadFullArticle)
   val showFullArticle: StateFlow<Boolean> = _showFullArticle
 
+  val readerPreferences: StateFlow<ReaderPreferences> =
+    combine(
+        settingsRepository.doubleTapWebView,
+        settingsRepository.fullWidthImages,
+        settingsRepository.inlineVideos,
+        ::ReaderPreferences,
+      )
+      .stateIn(viewModelScope, SharingStarted.Eagerly, ReaderPreferences())
+
+  val canShowWebView: Boolean =
+    isReaderWebViewSupported &&
+      contentType is ReaderContentType.Article &&
+      readerPost.link.isNotBlank()
+
+  private val _showWebView = MutableStateFlow(false)
+  val showWebView: StateFlow<Boolean> = _showWebView
+
   init {
+    viewModelScope.launch {
+      val position = settingsRepository.readingPosition(readerPost.id)
+      _savedReadingPosition.value =
+        if (position == null) SavedReadingPosition.None
+        else SavedReadingPosition.At(index = position.first, offset = position.second)
+    }
+    if (canShowWebView) {
+      viewModelScope.launch {
+        val opensInWebView =
+          settingsRepository.doubleTapWebView.first() &&
+            readerPost.sourceId in settingsRepository.webViewFeedIds.first()
+        if (opensInWebView) _showWebView.value = true
+      }
+    }
     loadPostContent()
     // Only prefetch the full article when it will actually be shown; fetching it
     // eagerly here costs a network request + DB write for every page the pager
@@ -210,6 +282,24 @@ class ReaderPageViewModel(
     if (_showFullArticle.value) {
       loadFullArticle()
     }
+  }
+
+  /** Switches between the reader and the website, and remembers the choice for the post's feed. */
+  fun toggleWebView() {
+    if (!canShowWebView) return
+
+    val showWebView = !_showWebView.value
+    _showWebView.value = showWebView
+    viewModelScope.launch {
+      settingsRepository.setFeedOpensInWebView(
+        feedId = readerPost.sourceId,
+        openInWebView = showWebView,
+      )
+    }
+  }
+
+  fun openWebView() {
+    if (canShowWebView) _showWebView.value = true
   }
 
   fun playAudio() {
@@ -331,11 +421,104 @@ class ReaderPageViewModel(
       .launchIn(viewModelScope)
   }
 
+  fun toggleTranslation() {
+    when (_translation.value) {
+      ReaderTranslation.Translating -> return
+      is ReaderTranslation.Translated -> {
+        _translation.value = ReaderTranslation.Original
+        viewModelScope.launch { settingsRepository.setFeedTranslates(readerPost.sourceId, false) }
+        return
+      }
+      ReaderTranslation.Original -> translate(rememberForFeed = true)
+    }
+  }
+
+  private fun translate(rememberForFeed: Boolean) {
+    val markdown = _contentState.value
+    _translation.value = ReaderTranslation.Translating
+    viewModelScope.launch {
+      val plan =
+        withContext(dispatchersProvider.default) { MarkdownTranslationPlan.create(markdown) }
+      val title = readerPost.title
+      val texts = listOf(title) + plan.texts
+      val languageSample =
+        (listOf(title) + plan.texts.take(LANGUAGE_SAMPLE_LINES)).joinToString(" ")
+
+      when (val outcome = translateToSpanish(texts = texts, languageSample = languageSample)) {
+        is TranslationOutcome.Translated -> {
+          val translatedMarkdown =
+            withContext(dispatchersProvider.default) { plan.rebuild(outcome.texts.drop(1)) }
+          _translation.value =
+            ReaderTranslation.Translated(
+              title = outcome.texts.first(),
+              markdown = translatedMarkdown,
+            )
+          if (rememberForFeed) settingsRepository.setFeedTranslates(readerPost.sourceId, true)
+        }
+        TranslationOutcome.AlreadyInTargetLanguage -> {
+          _translation.value = ReaderTranslation.Original
+          if (rememberForFeed) _translationMessages.emit(ReaderTranslationMessage.AlreadyInSpanish)
+        }
+        TranslationOutcome.UnsupportedLanguage -> {
+          _translation.value = ReaderTranslation.Original
+          _translationMessages.emit(ReaderTranslationMessage.UnsupportedLanguage)
+        }
+        TranslationOutcome.Unavailable -> {
+          _translation.value = ReaderTranslation.Original
+          _translationMessages.emit(ReaderTranslationMessage.Failed(reason = null))
+        }
+        is TranslationOutcome.Failed -> {
+          _translation.value = ReaderTranslation.Original
+          _translationMessages.emit(ReaderTranslationMessage.Failed(reason = outcome.reason))
+        }
+      }
+    }
+  }
+
   private fun onParsingComplete(result: ReadabilityResult) {
     _contentState.update { result.content ?: it }
     readabilityByline.value = sanitizeReadabilityByline(result.byline)
     isParsingContent.value = false
+    translateIfRememberedForFeed()
   }
+
+  private fun translateIfRememberedForFeed() {
+    if (hasCheckedRememberedTranslation || contentType !is ReaderContentType.Article) return
+    if (_contentState.value.isBlank()) return
+    hasCheckedRememberedTranslation = true
+    viewModelScope.launch {
+      val translatesFeed = readerPost.sourceId in settingsRepository.translateFeedIds.first()
+      if (translatesFeed && _translation.value == ReaderTranslation.Original) {
+        translate(rememberForFeed = false)
+      }
+    }
+  }
+}
+
+private const val LANGUAGE_SAMPLE_LINES = 5
+
+sealed interface SavedReadingPosition {
+  data object Loading : SavedReadingPosition
+
+  data object None : SavedReadingPosition
+
+  data class At(val index: Int, val offset: Int) : SavedReadingPosition
+}
+
+sealed interface ReaderTranslation {
+  data object Original : ReaderTranslation
+
+  data object Translating : ReaderTranslation
+
+  data class Translated(val title: String, val markdown: String) : ReaderTranslation
+}
+
+sealed interface ReaderTranslationMessage {
+  data object AlreadyInSpanish : ReaderTranslationMessage
+
+  data object UnsupportedLanguage : ReaderTranslationMessage
+
+  data class Failed(val reason: String?) : ReaderTranslationMessage
 }
 
 private val COMPLETION_TOLERANCE = 5.seconds.inWholeMilliseconds

@@ -20,7 +20,7 @@ package dev.sasikanth.rss.reader.reader.page.ui
 import androidx.compose.animation.animateContentSize
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -74,8 +74,11 @@ import dev.sasikanth.rss.reader.core.model.local.ResolvedPost
 import dev.sasikanth.rss.reader.core.network.utils.UrlUtils
 import dev.sasikanth.rss.reader.home.ui.PostActionBar
 import dev.sasikanth.rss.reader.home.ui.postListImageMemoryCacheKey
+import dev.sasikanth.rss.reader.markdown.InlineVideoPlayer
+import dev.sasikanth.rss.reader.markdown.canPlayVideoInline
 import dev.sasikanth.rss.reader.reader.ReaderContentType
 import dev.sasikanth.rss.reader.reader.ReaderScreenArgs
+import dev.sasikanth.rss.reader.reader.page.LocalReaderPreferences
 import dev.sasikanth.rss.reader.reader.page.ReaderProcessingProgress
 import dev.sasikanth.rss.reader.reader.ui.READER_BACKDROP_SCROLL_FADE_DISTANCE
 import dev.sasikanth.rss.reader.reader.ui.resolveReaderBackdropScrollVisibility
@@ -193,15 +196,43 @@ internal fun VideoReaderPage(
             modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
             contentAlignment = Alignment.Center,
           ) {
-            VideoHeroSurface(
-              thumbnailUrl = thumbnailUrl,
-              providerLabel = contentType.providerLabel,
-              onClick = { onWatchVideo(contentType.videoUrl) },
-              sharedModifier = imageTransition.modifier,
-              clipModifier = imageTransition.clipModifier,
-              overlayChromeModifier = heroOverlayChromeModifier,
-              fallbackPlaceholderUrl = readerPost.imageUrl,
-            )
+            val inlineVideos = LocalReaderPreferences.current.inlineVideos
+            val canPlayInline =
+              remember(contentType.videoUrl, inlineVideos) {
+                inlineVideos && canPlayVideoInline(contentType.videoUrl)
+              }
+            var playInline by remember(contentType.videoUrl) { mutableStateOf(false) }
+            if (playInline) {
+              InlineVideoPlayer(
+                url = contentType.videoUrl,
+                modifier =
+                  Modifier.widthIn(max = 840.dp)
+                    .fillMaxWidth()
+                    .aspectRatio(16f / 9f)
+                    .then(imageTransition.clipModifier)
+                    .background(Color.Black),
+              )
+            } else {
+              VideoHeroSurface(
+                thumbnailUrl = thumbnailUrl,
+                providerLabel = contentType.providerLabel,
+                onClick = {
+                  if (canPlayInline) {
+                    playInline = true
+                  } else {
+                    onWatchVideo(contentType.videoUrl)
+                  }
+                },
+                sharedModifier = imageTransition.modifier,
+                clipModifier = imageTransition.clipModifier,
+                overlayChromeModifier = heroOverlayChromeModifier,
+                fallbackPlaceholderUrl = readerPost.imageUrl,
+                onLongClick =
+                  LocalOnMediaLongPress.current?.let { onMediaLongPress ->
+                    { onMediaLongPress(ReaderMedia.Video(contentType.videoUrl)) }
+                  },
+              )
+            }
           }
         }
       }
@@ -292,6 +323,7 @@ private fun VideoHeroSurface(
   clipModifier: Modifier = Modifier.clip(VideoHeroShape),
   overlayChromeModifier: Modifier = Modifier,
   fallbackPlaceholderUrl: String? = null,
+  onLongClick: (() -> Unit)? = null,
 ) {
   val watchLabel = stringResource(Res.string.cdWatchVideo)
   val shouldBlockImage = LocalBlockImage.current
@@ -319,7 +351,7 @@ private fun VideoHeroSurface(
         .then(clipModifier)
         .background(Color.Black)
         .semantics { role = Role.Button }
-        .clickable(onClickLabel = watchLabel, onClick = onClick)
+        .combinedClickable(onClickLabel = watchLabel, onLongClick = onLongClick, onClick = onClick)
   ) {
     if (!thumbnailUrl.isNullOrBlank() && !shouldBlockImage) {
       AsyncImage(

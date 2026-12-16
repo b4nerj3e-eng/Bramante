@@ -17,6 +17,7 @@
 
 package dev.sasikanth.rss.reader.utils
 
+import com.fleeksoft.ksoup.nodes.Entities
 import kotlinx.serialization.json.Json
 
 val String?.asJSString: String
@@ -33,7 +34,27 @@ fun String.removeLineBreaks(): String {
 
 internal const val DEFAULT_DISPLAY_TEXT_MAX_LENGTH = 500
 
+private val htmlEntityRegex = Regex("&(#\\d+|#[xX][0-9a-fA-F]+|[a-zA-Z][a-zA-Z0-9]*);")
+
+/**
+ * Decodes HTML entities that are still left in feed text, which happens when a feed escapes them
+ * twice (for example `&amp;oacute;` ends up as `&oacute;` after parsing).
+ */
+fun String.decodeLeftoverHtmlEntities(): String {
+  var decoded = this
+  repeat(2) {
+    if (!htmlEntityRegex.containsMatchIn(decoded)) return decoded
+    decoded = Entities.unescape(decoded)
+  }
+  return decoded
+}
+
 fun String.truncateForDisplay(maxLength: Int = DEFAULT_DISPLAY_TEXT_MAX_LENGTH): String {
+  val text = decodeLeftoverHtmlEntities()
+  return text.truncateDecodedForDisplay(maxLength)
+}
+
+private fun String.truncateDecodedForDisplay(maxLength: Int): String {
   if (maxLength <= 0) return ""
   if (length <= maxLength) return this
 

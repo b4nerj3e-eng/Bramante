@@ -55,6 +55,7 @@ import dev.sasikanth.rss.reader.app.AppPlatform
 import dev.sasikanth.rss.reader.components.SimpleTopAppBar
 import dev.sasikanth.rss.reader.components.SubHeader
 import dev.sasikanth.rss.reader.core.model.local.Source
+import dev.sasikanth.rss.reader.data.backup.SettingsBackupResult
 import dev.sasikanth.rss.reader.data.repository.BrowserType
 import dev.sasikanth.rss.reader.resources.icons.Platform
 import dev.sasikanth.rss.reader.resources.icons.platform
@@ -68,6 +69,7 @@ import dev.sasikanth.rss.reader.settings.ui.items.DefaultSourceSettingItem
 import dev.sasikanth.rss.reader.settings.ui.items.MarkAsReadOnSettingItem
 import dev.sasikanth.rss.reader.settings.ui.items.OpmlFeedSelectionSheet
 import dev.sasikanth.rss.reader.settings.ui.items.PostsDeletionPeriodSettingItem
+import dev.sasikanth.rss.reader.settings.ui.items.SettingItem
 import dev.sasikanth.rss.reader.ui.AppTheme
 import dev.sasikanth.rss.reader.ui.FloatingEnterEffectSpec
 import dev.sasikanth.rss.reader.ui.FloatingExitEffectSpec
@@ -83,14 +85,37 @@ import org.jetbrains.compose.resources.stringResource
 import twine.shared.generated.resources.Res
 import twine.shared.generated.resources.settingsAlwaysFetchSourceArticleSubtitle
 import twine.shared.generated.resources.settingsAlwaysFetchSourceArticleTitle
+import twine.shared.generated.resources.settingsBackupExportSubtitle
+import twine.shared.generated.resources.settingsBackupExportTitle
+import twine.shared.generated.resources.settingsBackupExported
+import twine.shared.generated.resources.settingsBackupFailed
+import twine.shared.generated.resources.settingsBackupImportSubtitle
+import twine.shared.generated.resources.settingsBackupImportTitle
+import twine.shared.generated.resources.settingsBackupImported
 import twine.shared.generated.resources.settingsBrowserTypeSubtitle
 import twine.shared.generated.resources.settingsBrowserTypeTitle
 import twine.shared.generated.resources.settingsConfirmMarkAllAsReadSubtitle
 import twine.shared.generated.resources.settingsConfirmMarkAllAsReadTitle
+import twine.shared.generated.resources.settingsDoubleTapWebViewSubtitle
+import twine.shared.generated.resources.settingsDoubleTapWebViewTitle
 import twine.shared.generated.resources.settingsFeaturesAndBehaviors
 import twine.shared.generated.resources.settingsFreeFeedLimitReached
+import twine.shared.generated.resources.settingsFullWidthImagesSubtitle
+import twine.shared.generated.resources.settingsFullWidthImagesTitle
 import twine.shared.generated.resources.settingsHeaderBehaviour
+import twine.shared.generated.resources.settingsHeaderGesturesAndMedia
+import twine.shared.generated.resources.settingsHeaderOffline
 import twine.shared.generated.resources.settingsHeaderReadingAndBrowsing
+import twine.shared.generated.resources.settingsHeaderSettingsBackup
+import twine.shared.generated.resources.settingsImageCacheClear
+import twine.shared.generated.resources.settingsImageCacheSubtitle
+import twine.shared.generated.resources.settingsImageCacheTitle
+import twine.shared.generated.resources.settingsInlineVideosSubtitle
+import twine.shared.generated.resources.settingsInlineVideosTitle
+import twine.shared.generated.resources.settingsOfflineImagesSubtitle
+import twine.shared.generated.resources.settingsOfflineImagesTitle
+import twine.shared.generated.resources.settingsOfflineWifiOnlySubtitle
+import twine.shared.generated.resources.settingsOfflineWifiOnlyTitle
 import twine.shared.generated.resources.settingsShowReaderViewSubtitle
 import twine.shared.generated.resources.settingsShowReaderViewTitle
 import twine.shared.generated.resources.settingsUpgradeToPremium
@@ -277,6 +302,107 @@ private fun SettingsBehaviorContent(
           }
         }
 
+        item { SubHeader(text = stringResource(Res.string.settingsHeaderGesturesAndMedia)) }
+
+        item {
+          SettingsSwitchItem(
+            title = stringResource(Res.string.settingsDoubleTapWebViewTitle),
+            subtitle = stringResource(Res.string.settingsDoubleTapWebViewSubtitle),
+            checked = state.doubleTapWebView,
+            onValueChanged = { newValue ->
+              dispatch(SettingsEvent.ToggleDoubleTapWebView(newValue))
+            },
+          )
+        }
+
+        item {
+          SettingsSwitchItem(
+            title = stringResource(Res.string.settingsFullWidthImagesTitle),
+            subtitle = stringResource(Res.string.settingsFullWidthImagesSubtitle),
+            checked = state.fullWidthImages,
+            onValueChanged = { newValue -> dispatch(SettingsEvent.ToggleFullWidthImages(newValue)) },
+          )
+        }
+
+        item {
+          SettingsSwitchItem(
+            title = stringResource(Res.string.settingsInlineVideosTitle),
+            subtitle = stringResource(Res.string.settingsInlineVideosSubtitle),
+            checked = state.inlineVideos,
+            onValueChanged = { newValue -> dispatch(SettingsEvent.ToggleInlineVideos(newValue)) },
+          )
+        }
+
+        item { SubHeader(text = stringResource(Res.string.settingsHeaderOffline)) }
+
+        item {
+          SettingsSwitchItem(
+            title = stringResource(Res.string.settingsOfflineImagesTitle),
+            subtitle = stringResource(Res.string.settingsOfflineImagesSubtitle),
+            checked = state.offlineImages,
+            onValueChanged = { newValue -> dispatch(SettingsEvent.ToggleOfflineImages(newValue)) },
+          )
+        }
+
+        item {
+          SettingsSwitchItem(
+            title = stringResource(Res.string.settingsOfflineWifiOnlyTitle),
+            subtitle = stringResource(Res.string.settingsOfflineWifiOnlySubtitle),
+            checked = state.offlineWifiOnly,
+            onValueChanged = { newValue -> dispatch(SettingsEvent.ToggleOfflineWifiOnly(newValue)) },
+          )
+        }
+
+        item {
+          LaunchedEffect(Unit) { dispatch(SettingsEvent.RefreshImageCacheSize) }
+          SettingItem(
+            title = stringResource(Res.string.settingsImageCacheTitle),
+            subtitle =
+              stringResource(
+                Res.string.settingsImageCacheSubtitle,
+                formatByteSize(state.imageCacheSizeBytes),
+                formatByteSize(state.imageCacheMaxSizeBytes),
+              ),
+            action = {
+              TextButton(onClick = { dispatch(SettingsEvent.ClearImageCache) }) {
+                Text(
+                  text = stringResource(Res.string.settingsImageCacheClear),
+                  color = AppTheme.colorScheme.error,
+                )
+              }
+            },
+            onClick = { dispatch(SettingsEvent.RefreshImageCacheSize) },
+          )
+        }
+
+        item { SubHeader(text = stringResource(Res.string.settingsHeaderSettingsBackup)) }
+
+        item {
+          SettingItem(
+            title = stringResource(Res.string.settingsBackupExportTitle),
+            subtitle = stringResource(Res.string.settingsBackupExportSubtitle),
+            onClick = { dispatch(SettingsEvent.ExportSettingsBackup) },
+          )
+        }
+
+        item {
+          val result = state.settingsBackupResult
+          SettingItem(
+            title = stringResource(Res.string.settingsBackupImportTitle),
+            subtitle =
+              when (result) {
+                is SettingsBackupResult.Exported ->
+                  stringResource(Res.string.settingsBackupExported, result.feedCount)
+                is SettingsBackupResult.Imported ->
+                  stringResource(Res.string.settingsBackupImported, result.feedCount)
+                SettingsBackupResult.Failed -> stringResource(Res.string.settingsBackupFailed)
+                SettingsBackupResult.Cancelled,
+                null -> stringResource(Res.string.settingsBackupImportSubtitle)
+              },
+            onClick = { dispatch(SettingsEvent.ImportSettingsBackup) },
+          )
+        }
+
         item { SubHeader(text = stringResource(Res.string.settingsHeaderBehaviour)) }
 
         item {
@@ -353,5 +479,15 @@ private fun SettingsBehaviorPreview() {
       goBack = {},
       openBlockedWords = {},
     )
+  }
+}
+
+private fun formatByteSize(bytes: Long): String {
+  val megabytes = bytes / (1024.0 * 1024.0)
+  return if (megabytes >= 1024.0) {
+    val tenthsOfGigabyte = (megabytes / 1024.0 * 10).toLong()
+    "${tenthsOfGigabyte / 10},${tenthsOfGigabyte % 10} GB"
+  } else {
+    "${megabytes.toLong()} MB"
   }
 }

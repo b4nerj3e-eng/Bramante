@@ -78,4 +78,11 @@ class StringExtTest {
     assertEquals("", "Hello".truncateForDisplay(maxLength = -5))
     assertEquals("", "          ".truncateForDisplay(maxLength = 5))
   }
+
+  @Test
+  fun truncateForDisplay_decodesLeftoverHtmlEntities() {
+    assertEquals("No se notó.", "No se not&oacute;.".truncateForDisplay())
+    assertEquals("Tom & Jerry", "Tom &amp;amp; Jerry".truncateForDisplay())
+    assertEquals("Plain title", "Plain title".truncateForDisplay())
+  }
 }

@@ -19,20 +19,25 @@ package dev.sasikanth.rss.reader.markdown
 
 import androidx.compose.animation.EnterExitState
 import androidx.compose.animation.core.animateDp
-import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.material3.MaterialTheme
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.geometry.isSpecified
 import androidx.compose.ui.graphics.painter.Painter
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalWindowInfo
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import coil3.compose.AsyncImagePainter
 import coil3.compose.LocalPlatformContext
@@ -41,6 +46,9 @@ import coil3.request.ImageRequest
 import coil3.size.Dimension
 import com.mikepenz.markdown.model.ImageData
 import com.mikepenz.markdown.model.ImageTransformer
+import dev.sasikanth.rss.reader.reader.page.LocalReaderPreferences
+import dev.sasikanth.rss.reader.reader.page.ui.LocalOnMediaLongPress
+import dev.sasikanth.rss.reader.reader.page.ui.ReaderMedia
 import dev.sasikanth.rss.reader.reader.ui.ImageClickEvent
 import dev.sasikanth.rss.reader.reader.ui.LocalOnImageClick
 import dev.sasikanth.rss.reader.ui.AnimatedRoundedRectShape
@@ -54,6 +62,30 @@ import dev.sasikanth.rss.reader.ui.animatedRoundedCornerClip
 
 internal val MarkdownImageSize = coil3.size.Size(2048, Dimension.Undefined)
 private const val INLINE_IMAGE_MEMORY_CACHE_SUFFIX = "#reader_inline"
+
+/**
+ * Horizontal padding that block images in a top level paragraph can bleed through so they span the
+ * full width of the reader. Nested blocks keep their own insets.
+ */
+internal val LocalMarkdownBlockImageBleed = staticCompositionLocalOf { 0.dp }
+
+internal val LocalMarkdownImageBleed = staticCompositionLocalOf { 0.dp }
+
+private fun Modifier.horizontalBleed(bleed: Dp): Modifier =
+  if (bleed <= 0.dp) {
+    this
+  } else {
+    layout { measurable, constraints ->
+      val extra = (bleed * 2).roundToPx()
+      if (!constraints.hasBoundedWidth) {
+        val placeable = measurable.measure(constraints)
+        return@layout layout(placeable.width, placeable.height) { placeable.place(0, 0) }
+      }
+      val width = constraints.maxWidth + extra
+      val placeable = measurable.measure(constraints.copy(minWidth = width, maxWidth = width))
+      layout(constraints.maxWidth, placeable.height) { placeable.place(-extra / 2, 0) }
+    }
+  }
 
 internal fun inlineImageMemoryCacheKey(link: String): String =
   "$link$INLINE_IMAGE_MEMORY_CACHE_SUFFIX"
@@ -84,10 +116,13 @@ object CoilMarkdownTransformer : ImageTransformer {
           .build()
       }
 
+    val onMediaLongPress = LocalOnMediaLongPress.current
     val scopeKey = LocalImageSharedElementScopeKey.current
     val sharedElementKey = if (scopeKey != null) "$scopeKey:$link" else link
-    val targetShape = MaterialTheme.shapes.large
-    val targetCornerRadius = 16.dp
+    val fullWidthImages = LocalReaderPreferences.current.fullWidthImages
+    val bleed = if (fullWidthImages) LocalMarkdownImageBleed.current else 0.dp
+    val targetCornerRadius = if (bleed > 0.dp) 0.dp else 16.dp
+    val targetShape = RoundedCornerShape(targetCornerRadius)
     val sharedTransitionScope = LocalSharedTransitionScope.current
     val animatedVisibilityScope = LocalNavAnimatedContentScopeOrNull.current
     val postSharedTransitionState = LocalPostSharedTransitionState.current
@@ -133,9 +168,13 @@ object CoilMarkdownTransformer : ImageTransformer {
         painter = painter,
         modifier =
           Modifier.padding(vertical = 8.dp)
+            .horizontalBleed(bleed)
+            .then(if (fullWidthImages) Modifier.fillMaxWidth() else Modifier)
             .then(sharedElementModifier)
             .then(clipModifier)
-            .clickable {
+            .combinedClickable(
+              onLongClick = onMediaLongPress?.let { { it(ReaderMedia.Image(link)) } }
+            ) {
               val intrinsic = painter.intrinsicSize
               val sourceAspectRatio =
                 if (intrinsic.isSpecified && intrinsic.width > 0f && intrinsic.height > 0f) {
@@ -148,12 +187,13 @@ object CoilMarkdownTransformer : ImageTransformer {
                   imageUrl = link,
                   sharedElementKey = sharedElementKey,
                   memoryCacheKey = memoryCacheKey,
-                  sourceCornerRadiusDp = 16f,
+                  sourceCornerRadiusDp = targetCornerRadius.value,
                   sourceAspectRatio = sourceAspectRatio,
                 )
               )
             },
         alignment = Alignment.Center,
+        contentScale = if (fullWidthImages) ContentScale.FillWidth else ContentScale.Fit,
       )
     }
   }
