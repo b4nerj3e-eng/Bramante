@@ -58,6 +58,7 @@ internal actual fun ReaderWebView(url: String, onDoubleTap: () -> Unit, modifier
         settings.useWideViewPort = true
         settings.builtInZoomControls = true
         settings.displayZoomControls = false
+        settings.mediaPlaybackRequiresUserGesture = false
         webChromeClient = FullscreenWebChromeClient(context).also { tag = it }
         webViewClient =
           object : WebViewClient() {
@@ -67,6 +68,10 @@ internal actual fun ReaderWebView(url: String, onDoubleTap: () -> Unit, modifier
             ): Boolean {
               val scheme = request.url.scheme
               return scheme != "http" && scheme != "https"
+            }
+
+            override fun onPageFinished(view: WebView, url: String?) {
+              view.evaluateJavascript(UNMUTE_VIDEOS_SCRIPT, null)
             }
           }
 
@@ -99,3 +104,26 @@ internal actual fun ReaderWebView(url: String, onDoubleTap: () -> Unit, modifier
     },
   )
 }
+
+// Pages often ship their videos muted. Sound is turned on once per video, when it starts playing or
+// right away for videos with controls, so the user can still mute it afterwards. Silent looping
+// clips without controls (used like GIFs) are left alone.
+private val UNMUTE_VIDEOS_SCRIPT =
+  """
+  (function() {
+    if (window.__bramanteUnmute) return;
+    window.__bramanteUnmute = true;
+    function unmute(v) {
+      if (!(v instanceof HTMLVideoElement) || v.dataset.bramanteUnmuted) return;
+      if (v.loop && !v.controls) return;
+      v.dataset.bramanteUnmuted = '1';
+      v.defaultMuted = false;
+      v.muted = false;
+      v.removeAttribute('muted');
+      if (v.volume === 0) v.volume = 1;
+    }
+    document.addEventListener('play', function(e) { unmute(e.target); }, true);
+    document.querySelectorAll('video[controls]').forEach(unmute);
+  })();
+  """
+    .trimIndent()

@@ -76,7 +76,7 @@ private fun youTubeEmbedHtml(videoId: String): String =
   <style>html,body{margin:0;padding:0;height:100%;background:#000;overflow:hidden}iframe{position:absolute;inset:0;width:100%;height:100%;border:0}</style>
   </head>
   <body>
-  <iframe src="https://www.youtube.com/embed/$videoId?autoplay=1&playsinline=1&rel=0"
+  <iframe src="https://www.youtube.com/embed/$videoId?autoplay=1&mute=0&playsinline=1&rel=0"
     referrerpolicy="strict-origin-when-cross-origin"
     allow="autoplay; encrypted-media; picture-in-picture; fullscreen" allowfullscreen></iframe>
   </body>
