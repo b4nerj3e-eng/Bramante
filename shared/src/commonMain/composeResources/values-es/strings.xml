@@ -730,4 +730,12 @@
   <string name="readerTranslationAlreadySpanish">Este artículo ya está en español</string>
   <string name="readerTranslationUnsupported">No se ha podido detectar el idioma del artículo</string>
   <string name="readerTranslationFailed">No se ha podido traducir. La primera vez hace falta conexión para descargar el idioma.</string>
+  <string name="settingsHeaderSettingsBackup">Copia de seguridad de ajustes</string>
+  <string name="settingsBackupExportTitle">Exportar ajustes</string>
+  <string name="settingsBackupExportSubtitle">Guarda en un archivo tus ajustes y las preferencias de cada fuente (visor web, traducción, artículo completo, notificaciones)</string>
+  <string name="settingsBackupImportTitle">Importar ajustes</string>
+  <string name="settingsBackupImportSubtitle">Restáuralos desde un archivo, por ejemplo tras reinstalar. Sincroniza antes tus fuentes.</string>
+  <string name="settingsBackupExported">Guardado, con las preferencias de %1$d fuentes</string>
+  <string name="settingsBackupImported">Restaurado, con las preferencias de %1$d fuentes</string>
+  <string name="settingsBackupFailed">No se ha podido leer o guardar el archivo</string>
 </resources>

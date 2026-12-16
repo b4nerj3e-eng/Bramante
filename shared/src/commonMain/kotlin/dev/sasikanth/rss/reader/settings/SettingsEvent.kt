@@ -93,6 +93,10 @@ sealed interface SettingsEvent {
 
   data object ClearImageCache : SettingsEvent
 
+  data object ExportSettingsBackup : SettingsEvent
+
+  data object ImportSettingsBackup : SettingsEvent
+
   data class ToggleNotifications(val value: Boolean) : SettingsEvent
 
   data class ToggleGroupByFeedNotifications(val value: Boolean) : SettingsEvent

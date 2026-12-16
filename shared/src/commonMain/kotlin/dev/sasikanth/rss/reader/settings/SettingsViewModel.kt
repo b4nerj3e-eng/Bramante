@@ -32,6 +32,7 @@ import dev.sasikanth.rss.reader.core.model.local.ServiceType
 import dev.sasikanth.rss.reader.core.model.local.Source
 import dev.sasikanth.rss.reader.core.model.local.ThemeVariant
 import dev.sasikanth.rss.reader.core.model.local.User
+import dev.sasikanth.rss.reader.data.backup.SettingsBackupManager
 import dev.sasikanth.rss.reader.data.opml.OpmlFeed
 import dev.sasikanth.rss.reader.data.opml.OpmlFeedGroup
 import dev.sasikanth.rss.reader.data.opml.OpmlManager
@@ -93,6 +94,7 @@ class SettingsViewModel(
   private val refreshPolicy: RefreshPolicy,
   private val imageLoader: ImageLoader,
   private val blockedWordsRepository: BlockedWordsRepository,
+  private val settingsBackupManager: SettingsBackupManager,
   val availableProviders: Set<CloudServiceProvider>,
 ) : ViewModel() {
 
@@ -356,6 +358,16 @@ class SettingsViewModel(
         viewModelScope.launch { settingsRepository.toggleOfflineWifiOnly(event.value) }
       SettingsEvent.RefreshImageCacheSize -> refreshImageCacheSize()
       SettingsEvent.ClearImageCache -> clearImageCache()
+      SettingsEvent.ExportSettingsBackup ->
+        viewModelScope.launch {
+          val result = settingsBackupManager.export()
+          _state.update { it.copy(settingsBackupResult = result) }
+        }
+      SettingsEvent.ImportSettingsBackup ->
+        viewModelScope.launch {
+          val result = settingsBackupManager.import()
+          _state.update { it.copy(settingsBackupResult = result) }
+        }
       is SettingsEvent.ToggleNotifications -> toggleNotifications(event.value)
       is SettingsEvent.ToggleGroupByFeedNotifications -> toggleGroupByFeedNotifications(event.value)
       is SettingsEvent.ToggleDownloadFullContent -> toggleDownloadFullContent(event.value)

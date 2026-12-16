@@ -23,6 +23,7 @@ import dev.sasikanth.rss.reader.billing.SubscriptionResult
 import dev.sasikanth.rss.reader.core.model.local.ServiceType
 import dev.sasikanth.rss.reader.core.model.local.Source
 import dev.sasikanth.rss.reader.core.model.local.ThemeVariant
+import dev.sasikanth.rss.reader.data.backup.SettingsBackupResult
 import dev.sasikanth.rss.reader.data.opml.OpmlFeed
 import dev.sasikanth.rss.reader.data.opml.OpmlResult
 import dev.sasikanth.rss.reader.data.repository.AppFont
@@ -67,6 +68,7 @@ data class SettingsState(
   val offlineWifiOnly: Boolean,
   val imageCacheSizeBytes: Long,
   val imageCacheMaxSizeBytes: Long,
+  val settingsBackupResult: SettingsBackupResult?,
   val enableNotifications: Boolean,
   val groupByFeedNotifications: Boolean,
   val downloadFullContent: Boolean,
@@ -132,6 +134,7 @@ data class SettingsState(
         offlineWifiOnly = true,
         imageCacheSizeBytes = 0L,
         imageCacheMaxSizeBytes = 0L,
+        settingsBackupResult = null,
         enableNotifications = false,
         groupByFeedNotifications = false,
         downloadFullContent = false,

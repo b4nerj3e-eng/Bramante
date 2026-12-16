@@ -607,6 +607,54 @@ class SettingsRepository(
     dataStore.edit { preferences -> preferences[dailyReadingGoalKey] = goal.coerceIn(0, 100) }
   }
 
+  /** Every stored preference by key name, leaving out the ones tied to this install. */
+  suspend fun preferencesForBackup(): Map<String, Any> {
+    return dataStore.data
+      .first()
+      .asMap()
+      .mapKeys { (key, _) -> key.name }
+      .filterKeys { it !in preferencesExcludedFromBackup }
+  }
+
+  suspend fun restorePreferencesFromBackup(values: Map<String, Any>) {
+    dataStore.edit { preferences ->
+      values.forEach { (name, value) ->
+        if (name in preferencesExcludedFromBackup) return@forEach
+        @Suppress("UNCHECKED_CAST")
+        when (value) {
+          is Boolean -> preferences[booleanPreferencesKey(name)] = value
+          is Int -> preferences[intPreferencesKey(name)] = value
+          is Long -> preferences[longPreferencesKey(name)] = value
+          is Float -> preferences[floatPreferencesKey(name)] = value
+          is String -> preferences[stringPreferencesKey(name)] = value
+          is Set<*> -> preferences[stringSetPreferencesKey(name)] = value as Set<String>
+        }
+      }
+    }
+  }
+
+  suspend fun replaceFeedViewPreferences(
+    webViewFeedIds: Set<String>,
+    translateFeedIds: Set<String>,
+  ) {
+    dataStore.edit { preferences ->
+      preferences[webViewFeedIdsKey] = preferences[webViewFeedIdsKey].orEmpty() + webViewFeedIds
+      preferences[translateFeedIdsKey] =
+        preferences[translateFeedIdsKey].orEmpty() + translateFeedIds
+    }
+  }
+
+  private val preferencesExcludedFromBackup: Set<String>
+    get() =
+      setOf(
+        webViewFeedIdsKey.name,
+        translateFeedIdsKey.name,
+        readingPositionsKey.name,
+        installDateKey.name,
+        userSessionCountKey.name,
+        lastReviewPromptDateKey.name,
+      )
+
   suspend fun clear() {
     dataStore.edit { it.clear() }
   }

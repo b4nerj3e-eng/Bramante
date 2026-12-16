@@ -55,6 +55,7 @@ import dev.sasikanth.rss.reader.app.AppPlatform
 import dev.sasikanth.rss.reader.components.SimpleTopAppBar
 import dev.sasikanth.rss.reader.components.SubHeader
 import dev.sasikanth.rss.reader.core.model.local.Source
+import dev.sasikanth.rss.reader.data.backup.SettingsBackupResult
 import dev.sasikanth.rss.reader.data.repository.BrowserType
 import dev.sasikanth.rss.reader.resources.icons.Platform
 import dev.sasikanth.rss.reader.resources.icons.platform
@@ -84,6 +85,13 @@ import org.jetbrains.compose.resources.stringResource
 import twine.shared.generated.resources.Res
 import twine.shared.generated.resources.settingsAlwaysFetchSourceArticleSubtitle
 import twine.shared.generated.resources.settingsAlwaysFetchSourceArticleTitle
+import twine.shared.generated.resources.settingsBackupExportSubtitle
+import twine.shared.generated.resources.settingsBackupExportTitle
+import twine.shared.generated.resources.settingsBackupExported
+import twine.shared.generated.resources.settingsBackupFailed
+import twine.shared.generated.resources.settingsBackupImportSubtitle
+import twine.shared.generated.resources.settingsBackupImportTitle
+import twine.shared.generated.resources.settingsBackupImported
 import twine.shared.generated.resources.settingsBrowserTypeSubtitle
 import twine.shared.generated.resources.settingsBrowserTypeTitle
 import twine.shared.generated.resources.settingsConfirmMarkAllAsReadSubtitle
@@ -98,6 +106,7 @@ import twine.shared.generated.resources.settingsHeaderBehaviour
 import twine.shared.generated.resources.settingsHeaderGesturesAndMedia
 import twine.shared.generated.resources.settingsHeaderOffline
 import twine.shared.generated.resources.settingsHeaderReadingAndBrowsing
+import twine.shared.generated.resources.settingsHeaderSettingsBackup
 import twine.shared.generated.resources.settingsImageCacheClear
 import twine.shared.generated.resources.settingsImageCacheSubtitle
 import twine.shared.generated.resources.settingsImageCacheTitle
@@ -363,6 +372,34 @@ private fun SettingsBehaviorContent(
               }
             },
             onClick = { dispatch(SettingsEvent.RefreshImageCacheSize) },
+          )
+        }
+
+        item { SubHeader(text = stringResource(Res.string.settingsHeaderSettingsBackup)) }
+
+        item {
+          SettingItem(
+            title = stringResource(Res.string.settingsBackupExportTitle),
+            subtitle = stringResource(Res.string.settingsBackupExportSubtitle),
+            onClick = { dispatch(SettingsEvent.ExportSettingsBackup) },
+          )
+        }
+
+        item {
+          val result = state.settingsBackupResult
+          SettingItem(
+            title = stringResource(Res.string.settingsBackupImportTitle),
+            subtitle =
+              when (result) {
+                is SettingsBackupResult.Exported ->
+                  stringResource(Res.string.settingsBackupExported, result.feedCount)
+                is SettingsBackupResult.Imported ->
+                  stringResource(Res.string.settingsBackupImported, result.feedCount)
+                SettingsBackupResult.Failed -> stringResource(Res.string.settingsBackupFailed)
+                SettingsBackupResult.Cancelled,
+                null -> stringResource(Res.string.settingsBackupImportSubtitle)
+              },
+            onClick = { dispatch(SettingsEvent.ImportSettingsBackup) },
           )
         }
 

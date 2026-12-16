@@ -785,4 +785,12 @@
   <string name="readerTranslationAlreadySpanish">This article is already in Spanish</string>
   <string name="readerTranslationUnsupported">Couldn't detect the language of this article</string>
   <string name="readerTranslationFailed">Couldn't translate the article. Check your connection the first time, the language has to be downloaded.</string>
+  <string name="settingsHeaderSettingsBackup">Settings backup</string>
+  <string name="settingsBackupExportTitle">Export settings</string>
+  <string name="settingsBackupExportSubtitle">Save your settings and per feed preferences (web view, translation, full article, notifications) to a file</string>
+  <string name="settingsBackupImportTitle">Import settings</string>
+  <string name="settingsBackupImportSubtitle">Restore them from a file, for example after reinstalling. Sync your feeds first.</string>
+  <string name="settingsBackupExported">Saved, with preferences for %1$d feeds</string>
+  <string name="settingsBackupImported">Restored, with preferences for %1$d feeds</string>
+  <string name="settingsBackupFailed">Couldn't read or save the backup file</string>
 </resources>
