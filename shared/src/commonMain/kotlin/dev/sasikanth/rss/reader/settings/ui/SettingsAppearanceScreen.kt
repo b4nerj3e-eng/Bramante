@@ -134,8 +134,17 @@ import twine.shared.generated.resources.settingsAmoledSubtitle
 import twine.shared.generated.resources.settingsAmoledTitle
 import twine.shared.generated.resources.settingsAppIconTitle
 import twine.shared.generated.resources.settingsAppearanceAndLayout
+import twine.shared.generated.resources.settingsHeaderPostList
 import twine.shared.generated.resources.settingsHeaderTheme
 import twine.shared.generated.resources.settingsHeaderTypography
+import twine.shared.generated.resources.settingsListDaySeparatorsSubtitle
+import twine.shared.generated.resources.settingsListDaySeparatorsTitle
+import twine.shared.generated.resources.settingsListFeedColorBarSubtitle
+import twine.shared.generated.resources.settingsListFeedColorBarTitle
+import twine.shared.generated.resources.settingsListImageBelowTitleSubtitle
+import twine.shared.generated.resources.settingsListImageBelowTitleTitle
+import twine.shared.generated.resources.settingsListItemDividersSubtitle
+import twine.shared.generated.resources.settingsListItemDividersTitle
 import twine.shared.generated.resources.settingsShowFeaturedSectionSubtitle
 import twine.shared.generated.resources.settingsShowFeaturedSectionTitle
 import twine.shared.generated.resources.settingsShowPinnedSourcesSubtitle
@@ -349,6 +358,46 @@ private fun SettingsAppearanceContent(
             homeViewMode = state.homeViewMode,
             previewFontScale = previewAppFontScaleState.floatValue,
             onLayoutChanged = { dispatch(SettingsEvent.ChangeHomeViewMode(it)) },
+          )
+        }
+
+        item(key = "header-post-list", contentType = "sub-header") {
+          SubHeader(text = stringResource(Res.string.settingsHeaderPostList))
+        }
+
+        item(key = "list-image-below-title-switch", contentType = "switch") {
+          SettingsSwitchItem(
+            title = stringResource(Res.string.settingsListImageBelowTitleTitle),
+            subtitle = stringResource(Res.string.settingsListImageBelowTitleSubtitle),
+            checked = state.postListStyle.imageBelowTitle,
+            onValueChanged = { dispatch(SettingsEvent.ToggleListImageBelowTitle(it)) },
+          )
+        }
+
+        item(key = "list-item-dividers-switch", contentType = "switch") {
+          SettingsSwitchItem(
+            title = stringResource(Res.string.settingsListItemDividersTitle),
+            subtitle = stringResource(Res.string.settingsListItemDividersSubtitle),
+            checked = state.postListStyle.itemDividers,
+            onValueChanged = { dispatch(SettingsEvent.ToggleListItemDividers(it)) },
+          )
+        }
+
+        item(key = "list-feed-color-bar-switch", contentType = "switch") {
+          SettingsSwitchItem(
+            title = stringResource(Res.string.settingsListFeedColorBarTitle),
+            subtitle = stringResource(Res.string.settingsListFeedColorBarSubtitle),
+            checked = state.postListStyle.feedColorBar,
+            onValueChanged = { dispatch(SettingsEvent.ToggleListFeedColorBar(it)) },
+          )
+        }
+
+        item(key = "list-day-separators-switch", contentType = "switch") {
+          SettingsSwitchItem(
+            title = stringResource(Res.string.settingsListDaySeparatorsTitle),
+            subtitle = stringResource(Res.string.settingsListDaySeparatorsSubtitle),
+            checked = state.postListStyle.daySeparators,
+            onValueChanged = { dispatch(SettingsEvent.ToggleListDaySeparators(it)) },
           )
         }
 

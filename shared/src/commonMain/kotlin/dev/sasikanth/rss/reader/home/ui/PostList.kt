@@ -17,6 +17,7 @@
 package dev.sasikanth.rss.reader.home.ui
 
 import androidx.compose.animation.core.VisibilityThreshold
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.WindowInsetsSides
@@ -58,6 +59,7 @@ import dev.sasikanth.rss.reader.ui.FloatingExitEffectSpec
 import dev.sasikanth.rss.reader.ui.PostSharedElementScope
 import dev.sasikanth.rss.reader.ui.floatingSpatialSpring
 import dev.sasikanth.rss.reader.utils.LocalBlockImage
+import dev.sasikanth.rss.reader.utils.LocalPostListStyle
 import dev.sasikanth.rss.reader.utils.PINNED_SOURCES_BOTTOM_BAR_HEIGHT
 import kotlinx.collections.immutable.ImmutableList
 import kotlinx.coroutines.FlowPreview
@@ -112,6 +114,7 @@ internal fun PostsList(
   val listItemPadding = postListPadding
   val compactItemPadding = compactPostListPadding
   val blockImages = LocalBlockImage.current
+  val postListStyle = LocalPostListStyle.current
   val actionLabels = rememberPostActionLabels()
   val layoutDirection = LocalLayoutDirection.current
   val isFloatingPane = LocalIsFloatingPane.current
@@ -252,92 +255,118 @@ internal fun PostsList(
         } else {
           null
         }
+      val itemPadding =
+        if (homeViewMode == HomeViewMode.Compact) compactItemPadding else effectiveListItemPadding
+      val decorationStart = itemPadding.calculateStartPadding(layoutDirection) + 8.dp
+      val postDay = post.date.localDay()
+      val showDayHeader =
+        postListStyle.daySeparators &&
+          (index == 0 || posts.peek(index - 1)?.date?.localDay() != postDay)
+      val nextStartsNewDay =
+        postListStyle.daySeparators &&
+          index + 1 < itemCount &&
+          posts.peek(index + 1)?.date?.localDay() != postDay
+      val showDivider = postListStyle.itemDividers && index < itemCount - 1 && !nextStartsNewDay
+      val feedColor =
+        if (postListStyle.feedColorBar) remember(post.sourceId) { feedAccentColor(post.sourceId) }
+        else null
+      val decoratedModifier = Modifier.feedColorBar(feedColor, start = decorationStart + 6.dp)
 
-      when (homeViewMode) {
-        HomeViewMode.Expanded -> {
-          ExpandedPostListItem(
-            modifier = itemModifier,
-            item = post,
-            highlighted = highlighted,
-            onClick = { onPostClicked(post, index) },
-            onPostBookmarkClick = { onPostBookmarkClick(post) },
-            onPostCommentsClick = { onPostCommentsClick(post.commentsLink!!) },
-            onPostSourceClick = { onPostSourceClick(post.sourceId) },
-            updatePostReadStatus = { updatedReadStatus ->
-              updateReadStatus(post.id, updatedReadStatus)
-            },
-            reduceReadItemAlpha = true,
-            contentPadding = effectiveListItemPadding,
-            blockImages = blockImages,
-            applyHorizontalSystemBarInsets = false,
-            actionLabels = actionLabels,
-            sharedElementScope = PostSharedElementScope.Home,
-            onMarkAboveAsRead = markAboveCallback,
-            onMarkBelowAsRead = markBelowCallback,
-          )
+      Column(modifier = itemModifier) {
+        if (showDayHeader) {
+          PostDayHeader(day = postDay, horizontalPadding = decorationStart + 12.dp)
         }
-        HomeViewMode.Default -> {
-          PostListItem(
-            modifier = itemModifier,
-            item = post,
-            highlighted = highlighted,
-            onClick = { onPostClicked(post, index) },
-            onPostBookmarkClick = { onPostBookmarkClick(post) },
-            onPostCommentsClick = { onPostCommentsClick(post.commentsLink!!) },
-            onPostSourceClick = { onPostSourceClick(post.sourceId) },
-            updatePostReadStatus = { updatedReadStatus ->
-              updateReadStatus(post.id, updatedReadStatus)
-            },
-            reduceReadItemAlpha = true,
-            contentPadding = effectiveListItemPadding,
-            blockImages = blockImages,
-            applyHorizontalSystemBarInsets = false,
-            actionLabels = actionLabels,
-            sharedElementScope = PostSharedElementScope.Home,
-            onMarkAboveAsRead = markAboveCallback,
-            onMarkBelowAsRead = markBelowCallback,
-          )
+
+        when (homeViewMode) {
+          HomeViewMode.Expanded -> {
+            ExpandedPostListItem(
+              modifier = decoratedModifier,
+              item = post,
+              highlighted = highlighted,
+              onClick = { onPostClicked(post, index) },
+              onPostBookmarkClick = { onPostBookmarkClick(post) },
+              onPostCommentsClick = { onPostCommentsClick(post.commentsLink!!) },
+              onPostSourceClick = { onPostSourceClick(post.sourceId) },
+              updatePostReadStatus = { updatedReadStatus ->
+                updateReadStatus(post.id, updatedReadStatus)
+              },
+              reduceReadItemAlpha = true,
+              contentPadding = effectiveListItemPadding,
+              blockImages = blockImages,
+              applyHorizontalSystemBarInsets = false,
+              actionLabels = actionLabels,
+              sharedElementScope = PostSharedElementScope.Home,
+              onMarkAboveAsRead = markAboveCallback,
+              onMarkBelowAsRead = markBelowCallback,
+            )
+          }
+          HomeViewMode.Default -> {
+            PostListItem(
+              modifier = decoratedModifier,
+              item = post,
+              highlighted = highlighted,
+              onClick = { onPostClicked(post, index) },
+              onPostBookmarkClick = { onPostBookmarkClick(post) },
+              onPostCommentsClick = { onPostCommentsClick(post.commentsLink!!) },
+              onPostSourceClick = { onPostSourceClick(post.sourceId) },
+              updatePostReadStatus = { updatedReadStatus ->
+                updateReadStatus(post.id, updatedReadStatus)
+              },
+              reduceReadItemAlpha = true,
+              contentPadding = effectiveListItemPadding,
+              blockImages = blockImages,
+              applyHorizontalSystemBarInsets = false,
+              actionLabels = actionLabels,
+              sharedElementScope = PostSharedElementScope.Home,
+              onMarkAboveAsRead = markAboveCallback,
+              onMarkBelowAsRead = markBelowCallback,
+            )
+          }
+          HomeViewMode.Simple -> {
+            SimplePostListItem(
+              modifier = decoratedModifier,
+              item = post,
+              highlighted = highlighted,
+              onClick = { onPostClicked(post, index) },
+              onPostBookmarkClick = { onPostBookmarkClick(post) },
+              onPostCommentsClick = { onPostCommentsClick(post.commentsLink!!) },
+              onPostSourceClick = { onPostSourceClick(post.sourceId) },
+              updatePostReadStatus = { updatedReadStatus ->
+                updateReadStatus(post.id, updatedReadStatus)
+              },
+              reduceReadItemAlpha = true,
+              contentPadding = effectiveListItemPadding,
+              blockImages = blockImages,
+              applyHorizontalSystemBarInsets = false,
+              actionLabels = actionLabels,
+              sharedElementScope = PostSharedElementScope.Home,
+              onMarkAboveAsRead = markAboveCallback,
+              onMarkBelowAsRead = markBelowCallback,
+            )
+          }
+          HomeViewMode.Compact -> {
+            CompactPostListItem(
+              modifier = decoratedModifier,
+              item = post,
+              highlighted = highlighted,
+              onClick = { onPostClicked(post, index) },
+              onPostBookmarkClick = { onPostBookmarkClick(post) },
+              onPostCommentsClick = { onPostCommentsClick(post.commentsLink!!) },
+              updatePostReadStatus = { updatedReadStatus ->
+                updateReadStatus(post.id, updatedReadStatus)
+              },
+              reduceReadItemAlpha = true,
+              contentPadding = compactItemPadding,
+              actionLabels = actionLabels,
+              sharedElementScope = PostSharedElementScope.Home,
+              onMarkAboveAsRead = markAboveCallback,
+              onMarkBelowAsRead = markBelowCallback,
+            )
+          }
         }
-        HomeViewMode.Simple -> {
-          SimplePostListItem(
-            modifier = itemModifier,
-            item = post,
-            highlighted = highlighted,
-            onClick = { onPostClicked(post, index) },
-            onPostBookmarkClick = { onPostBookmarkClick(post) },
-            onPostCommentsClick = { onPostCommentsClick(post.commentsLink!!) },
-            onPostSourceClick = { onPostSourceClick(post.sourceId) },
-            updatePostReadStatus = { updatedReadStatus ->
-              updateReadStatus(post.id, updatedReadStatus)
-            },
-            reduceReadItemAlpha = true,
-            contentPadding = effectiveListItemPadding,
-            blockImages = blockImages,
-            applyHorizontalSystemBarInsets = false,
-            actionLabels = actionLabels,
-            sharedElementScope = PostSharedElementScope.Home,
-            onMarkAboveAsRead = markAboveCallback,
-            onMarkBelowAsRead = markBelowCallback,
-          )
-        }
-        HomeViewMode.Compact -> {
-          CompactPostListItem(
-            modifier = itemModifier,
-            item = post,
-            highlighted = highlighted,
-            onClick = { onPostClicked(post, index) },
-            onPostBookmarkClick = { onPostBookmarkClick(post) },
-            onPostCommentsClick = { onPostCommentsClick(post.commentsLink!!) },
-            updatePostReadStatus = { updatedReadStatus ->
-              updateReadStatus(post.id, updatedReadStatus)
-            },
-            reduceReadItemAlpha = true,
-            contentPadding = compactItemPadding,
-            actionLabels = actionLabels,
-            sharedElementScope = PostSharedElementScope.Home,
-            onMarkAboveAsRead = markAboveCallback,
-            onMarkBelowAsRead = markBelowCallback,
-          )
+
+        if (showDivider) {
+          PostItemDivider(horizontalPadding = decorationStart + 16.dp)
         }
       }
     }

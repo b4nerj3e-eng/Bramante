@@ -17,6 +17,7 @@
 
 package dev.sasikanth.rss.reader.app
 
+import dev.sasikanth.rss.reader.core.model.local.PostListStyle
 import dev.sasikanth.rss.reader.core.model.local.ThemeVariant
 import dev.sasikanth.rss.reader.data.repository.AppFont
 import dev.sasikanth.rss.reader.data.repository.AppThemeMode
@@ -38,6 +39,7 @@ data class AppState(
   val readerLineHeightScaleFactor: Float = 1f,
   val showFpsOverlay: Boolean = false,
   val showWindowSizeOverlay: Boolean = false,
+  val postListStyle: PostListStyle = PostListStyle.DEFAULT,
 ) {
 
   companion object {

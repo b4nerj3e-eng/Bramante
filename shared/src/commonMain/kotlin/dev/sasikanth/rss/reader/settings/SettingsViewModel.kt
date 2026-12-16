@@ -261,6 +261,10 @@ class SettingsViewModel(
       }
       .launchIn(viewModelScope)
 
+    settingsRepository.postListStyle
+      .onEach { postListStyle -> _state.update { it.copy(postListStyle = postListStyle) } }
+      .launchIn(viewModelScope)
+
     combine(settingsRepository.offlineImages, settingsRepository.offlineWifiOnly) {
         offlineImages,
         offlineWifiOnly ->
@@ -352,6 +356,14 @@ class SettingsViewModel(
         viewModelScope.launch { settingsRepository.toggleFullWidthImages(event.value) }
       is SettingsEvent.ToggleInlineVideos ->
         viewModelScope.launch { settingsRepository.toggleInlineVideos(event.value) }
+      is SettingsEvent.ToggleListImageBelowTitle ->
+        viewModelScope.launch { settingsRepository.toggleListImageBelowTitle(event.value) }
+      is SettingsEvent.ToggleListItemDividers ->
+        viewModelScope.launch { settingsRepository.toggleListItemDividers(event.value) }
+      is SettingsEvent.ToggleListFeedColorBar ->
+        viewModelScope.launch { settingsRepository.toggleListFeedColorBar(event.value) }
+      is SettingsEvent.ToggleListDaySeparators ->
+        viewModelScope.launch { settingsRepository.toggleListDaySeparators(event.value) }
       is SettingsEvent.ToggleOfflineImages ->
         viewModelScope.launch { settingsRepository.toggleOfflineImages(event.value) }
       is SettingsEvent.ToggleOfflineWifiOnly ->

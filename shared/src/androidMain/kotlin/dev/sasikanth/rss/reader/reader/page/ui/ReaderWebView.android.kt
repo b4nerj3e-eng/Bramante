@@ -21,7 +21,6 @@ import android.annotation.SuppressLint
 import android.view.GestureDetector
 import android.view.MotionEvent
 import android.view.ViewGroup
-import android.webkit.WebChromeClient
 import android.webkit.WebResourceRequest
 import android.webkit.WebView
 import android.webkit.WebViewClient
@@ -33,6 +32,7 @@ import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.viewinterop.AndroidView
 import dev.sasikanth.rss.reader.reader.ui.LocalReaderScrollReporter
+import dev.sasikanth.rss.reader.utils.FullscreenWebChromeClient
 
 internal actual val isReaderWebViewSupported: Boolean = true
 
@@ -58,7 +58,8 @@ internal actual fun ReaderWebView(url: String, onDoubleTap: () -> Unit, modifier
         settings.useWideViewPort = true
         settings.builtInZoomControls = true
         settings.displayZoomControls = false
-        webChromeClient = WebChromeClient()
+        settings.mediaPlaybackRequiresUserGesture = false
+        webChromeClient = FullscreenWebChromeClient(context).also { tag = it }
         webViewClient =
           object : WebViewClient() {
             override fun shouldOverrideUrlLoading(
@@ -67,6 +68,10 @@ internal actual fun ReaderWebView(url: String, onDoubleTap: () -> Unit, modifier
             ): Boolean {
               val scheme = request.url.scheme
               return scheme != "http" && scheme != "https"
+            }
+
+            override fun onPageFinished(view: WebView, url: String?) {
+              view.evaluateJavascript(UNMUTE_VIDEOS_SCRIPT, null)
             }
           }
 
@@ -93,8 +98,32 @@ internal actual fun ReaderWebView(url: String, onDoubleTap: () -> Unit, modifier
       }
     },
     onRelease = { webView ->
+      (webView.tag as? FullscreenWebChromeClient)?.release()
       webView.stopLoading()
       webView.destroy()
     },
   )
 }
+
+// Pages often ship their videos muted. Sound is turned on once per video, when it starts playing or
+// right away for videos with controls, so the user can still mute it afterwards. Silent looping
+// clips without controls (used like GIFs) are left alone.
+private val UNMUTE_VIDEOS_SCRIPT =
+  """
+  (function() {
+    if (window.__bramanteUnmute) return;
+    window.__bramanteUnmute = true;
+    function unmute(v) {
+      if (!(v instanceof HTMLVideoElement) || v.dataset.bramanteUnmuted) return;
+      if (v.loop && !v.controls) return;
+      v.dataset.bramanteUnmuted = '1';
+      v.defaultMuted = false;
+      v.muted = false;
+      v.removeAttribute('muted');
+      if (v.volume === 0) v.volume = 1;
+    }
+    document.addEventListener('play', function(e) { unmute(e.target); }, true);
+    document.querySelectorAll('video[controls]').forEach(unmute);
+  })();
+  """
+    .trimIndent()

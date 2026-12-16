@@ -764,6 +764,16 @@
   <string name="settingsDoubleTapWebViewSubtitle">Double tap an article to switch between the feed content and the website. Bramante remembers the view for each feed.</string>
   <string name="settingsFullWidthImagesTitle">Full width images</string>
   <string name="settingsFullWidthImagesSubtitle">Show article images uncropped and edge to edge</string>
+  <string name="postsYesterday">Yesterday</string>
+  <string name="settingsHeaderPostList">Article list</string>
+  <string name="settingsListImageBelowTitleTitle">Image below the title</string>
+  <string name="settingsListImageBelowTitleSubtitle">In the Expanded layout, show the image after the title instead of above it</string>
+  <string name="settingsListItemDividersTitle">Separate articles</string>
+  <string name="settingsListItemDividersSubtitle">Draw a thin line between articles so they don't look stacked</string>
+  <string name="settingsListFeedColorBarTitle">Colour per source</string>
+  <string name="settingsListFeedColorBarSubtitle">Show a small coloured bar next to each article, a different colour for each source</string>
+  <string name="settingsListDaySeparatorsTitle">Group by day</string>
+  <string name="settingsListDaySeparatorsSubtitle">Show headings such as Today or Yesterday between articles</string>
   <string name="settingsInlineVideosTitle">Play videos in the article</string>
   <string name="settingsInlineVideosSubtitle">Play YouTube videos inside the article instead of opening another app</string>
   <string name="settingsHeaderOffline">Offline reading</string>

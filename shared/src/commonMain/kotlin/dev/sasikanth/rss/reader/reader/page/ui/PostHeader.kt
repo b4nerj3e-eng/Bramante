@@ -58,6 +58,7 @@ import dev.sasikanth.rss.reader.ui.PostSharedElementScope
 import dev.sasikanth.rss.reader.ui.rememberPostSharedImageTransition
 import dev.sasikanth.rss.reader.ui.rememberReaderBodyTransitionModifier
 import dev.sasikanth.rss.reader.utils.ParallaxAlignment
+import dev.sasikanth.rss.reader.utils.decodeLeftoverHtmlEntities
 import dev.sasikanth.rss.reader.utils.formatRelativeTime
 import dev.sasikanth.rss.reader.utils.getOffsetFractionForPage
 import dev.sasikanth.rss.reader.utils.truncateForDisplay
@@ -84,7 +85,7 @@ internal fun PostHeader(
   onTitleClick: (() -> Unit)? = null,
 ) {
   Column(modifier = Modifier.fillMaxWidth().then(modifier)) {
-    val title = readerPost.title
+    val title = remember(readerPost.title) { readerPost.title.decodeLeftoverHtmlEntities() }
     val description = readerPost.description
     val postImage = readerPost.imageUrl
 

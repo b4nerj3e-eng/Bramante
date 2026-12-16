@@ -140,6 +140,10 @@ class AppViewModel(
       }
       .launchIn(viewModelScope)
 
+    settingsRepository.postListStyle
+      .onEach { postListStyle -> _state.update { it.copy(postListStyle = postListStyle) } }
+      .launchIn(viewModelScope)
+
     if (appInfo.isDebugBuild) {
       combine(
           debugSettingsRepository.showFpsOverlay,

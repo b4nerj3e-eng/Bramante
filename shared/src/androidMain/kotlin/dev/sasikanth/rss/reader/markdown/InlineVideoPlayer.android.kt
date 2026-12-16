@@ -20,12 +20,12 @@ package dev.sasikanth.rss.reader.markdown
 import android.annotation.SuppressLint
 import android.graphics.Color
 import android.view.ViewGroup
-import android.webkit.WebChromeClient
 import android.webkit.WebView
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.viewinterop.AndroidView
 import dev.sasikanth.rss.reader.core.network.utils.UrlUtils
+import dev.sasikanth.rss.reader.utils.FullscreenWebChromeClient
 
 internal actual fun canPlayVideoInline(url: String): Boolean = UrlUtils.youTubeVideoId(url) != null
 
@@ -47,7 +47,7 @@ internal actual fun InlineVideoPlayer(url: String, modifier: Modifier) {
         settings.javaScriptEnabled = true
         settings.domStorageEnabled = true
         settings.mediaPlaybackRequiresUserGesture = false
-        webChromeClient = WebChromeClient()
+        webChromeClient = FullscreenWebChromeClient(context).also { tag = it }
         // YouTube rejects embeds without a Referer (error 153), so the page is loaded with an
         // https origin that identifies the app.
         loadDataWithBaseURL(
@@ -60,6 +60,7 @@ internal actual fun InlineVideoPlayer(url: String, modifier: Modifier) {
       }
     },
     onRelease = { webView ->
+      (webView.tag as? FullscreenWebChromeClient)?.release()
       webView.stopLoading()
       webView.destroy()
     },
@@ -75,7 +76,7 @@ private fun youTubeEmbedHtml(videoId: String): String =
   <style>html,body{margin:0;padding:0;height:100%;background:#000;overflow:hidden}iframe{position:absolute;inset:0;width:100%;height:100%;border:0}</style>
   </head>
   <body>
-  <iframe src="https://www.youtube.com/embed/$videoId?autoplay=1&playsinline=1&rel=0"
+  <iframe src="https://www.youtube.com/embed/$videoId?autoplay=1&mute=0&playsinline=1&rel=0"
     referrerpolicy="strict-origin-when-cross-origin"
     allow="autoplay; encrypted-media; picture-in-picture; fullscreen" allowfullscreen></iframe>
   </body>

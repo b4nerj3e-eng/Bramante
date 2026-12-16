@@ -709,6 +709,16 @@
   <string name="settingsDoubleTapWebViewSubtitle">Toca dos veces un artículo para cambiar entre el contenido de la fuente y la web. Bramante recuerda la vista de cada fuente.</string>
   <string name="settingsFullWidthImagesTitle">Imágenes a todo el ancho</string>
   <string name="settingsFullWidthImagesSubtitle">Muestra las imágenes de los artículos completas, sin recortar y de borde a borde</string>
+  <string name="postsYesterday">Ayer</string>
+  <string name="settingsHeaderPostList">Lista de artículos</string>
+  <string name="settingsListImageBelowTitleTitle">Imagen debajo del título</string>
+  <string name="settingsListImageBelowTitleSubtitle">En el diseño Ampliado, muestra la imagen después del título en vez de encima</string>
+  <string name="settingsListItemDividersTitle">Separar artículos</string>
+  <string name="settingsListItemDividersSubtitle">Dibuja una línea fina entre artículos para que no se vean apilados</string>
+  <string name="settingsListFeedColorBarTitle">Color por fuente</string>
+  <string name="settingsListFeedColorBarSubtitle">Muestra una pequeña barra de color junto a cada artículo, de un color distinto para cada fuente</string>
+  <string name="settingsListDaySeparatorsTitle">Agrupar por día</string>
+  <string name="settingsListDaySeparatorsSubtitle">Muestra encabezados como Hoy o Ayer entre los artículos</string>
   <string name="settingsInlineVideosTitle">Reproducir vídeos en el artículo</string>
   <string name="settingsInlineVideosSubtitle">Reproduce los vídeos de YouTube dentro del artículo en lugar de abrir otra app</string>
   <string name="mediaMenuShareImage">Compartir imagen</string>

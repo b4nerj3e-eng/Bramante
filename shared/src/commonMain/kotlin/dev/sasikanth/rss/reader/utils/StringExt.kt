@@ -34,19 +34,48 @@ fun String.removeLineBreaks(): String {
 
 internal const val DEFAULT_DISPLAY_TEXT_MAX_LENGTH = 500
 
-private val htmlEntityRegex = Regex("&(#\\d+|#[xX][0-9a-fA-F]+|[a-zA-Z][a-zA-Z0-9]*);")
+private val htmlEntityRegex =
+  Regex("(\\s?)&(?:amp;)*(\\s*)(#\\d+|#[xX][0-9a-fA-F]+|[a-zA-Z][a-zA-Z0-9]*);")
 
 /**
  * Decodes HTML entities that are still left in feed text, which happens when a feed escapes them
- * twice (for example `&amp;oacute;` ends up as `&oacute;` after parsing).
+ * more than once (for example `&amp;amp;oacute;` ends up as `&amp;oacute;` after parsing). Some
+ * feeds also mangle them into `A& Ntilde;OS`, so stray spaces and casing are tolerated as long as
+ * the name resolves to a known entity.
  */
 fun String.decodeLeftoverHtmlEntities(): String {
   var decoded = this
-  repeat(2) {
-    if (!htmlEntityRegex.containsMatchIn(decoded)) return decoded
-    decoded = Entities.unescape(decoded)
+  repeat(3) {
+    if (!decoded.contains('&')) return decoded
+    val source = decoded
+    decoded =
+      htmlEntityRegex.replace(source) { match ->
+        val (leading, innerSpace, name) = match.destructured
+        val resolved = resolveHtmlEntity(name) ?: return@replace match.value
+        val before = source.getOrNull(match.range.first - 1)
+        val glued =
+          innerSpace.isNotEmpty() && before?.isLetter() == true && resolved.all { it.isLetter() }
+        if (glued) resolved else leading + resolved
+      }
+    if (decoded == source) return decoded
   }
   return decoded
+}
+
+private fun resolveHtmlEntity(name: String): String? {
+  val candidates =
+    if (name.startsWith("#")) {
+      listOf(name)
+    } else {
+      listOf(name, name.lowercase().replaceFirstChar { it.uppercaseChar() }, name.lowercase())
+        .distinct()
+    }
+  for (candidate in candidates) {
+    val raw = "&$candidate;"
+    val unescaped = Entities.unescape(raw)
+    if (unescaped != raw) return unescaped
+  }
+  return null
 }
 
 fun String.truncateForDisplay(maxLength: Int = DEFAULT_DISPLAY_TEXT_MAX_LENGTH): String {

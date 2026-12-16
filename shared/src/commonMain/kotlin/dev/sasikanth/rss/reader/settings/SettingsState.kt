@@ -20,6 +20,7 @@ import androidx.compose.runtime.Immutable
 import dev.sasikanth.rss.reader.app.AppIcon
 import dev.sasikanth.rss.reader.app.AppInfo
 import dev.sasikanth.rss.reader.billing.SubscriptionResult
+import dev.sasikanth.rss.reader.core.model.local.PostListStyle
 import dev.sasikanth.rss.reader.core.model.local.ServiceType
 import dev.sasikanth.rss.reader.core.model.local.Source
 import dev.sasikanth.rss.reader.core.model.local.ThemeVariant
@@ -64,6 +65,7 @@ data class SettingsState(
   val doubleTapWebView: Boolean,
   val fullWidthImages: Boolean,
   val inlineVideos: Boolean,
+  val postListStyle: PostListStyle,
   val offlineImages: Boolean,
   val offlineWifiOnly: Boolean,
   val imageCacheSizeBytes: Long,
@@ -130,6 +132,7 @@ data class SettingsState(
         doubleTapWebView = true,
         fullWidthImages = true,
         inlineVideos = true,
+        postListStyle = PostListStyle.DEFAULT,
         offlineImages = true,
         offlineWifiOnly = true,
         imageCacheSizeBytes = 0L,
