@@ -31,7 +31,14 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
@@ -47,6 +54,7 @@ import dev.sasikanth.rss.reader.core.model.local.ResolvedPost
 import dev.sasikanth.rss.reader.core.model.local.ThemeVariant
 import dev.sasikanth.rss.reader.reader.ReaderScreenArgs
 import dev.sasikanth.rss.reader.reader.page.ReaderProcessingProgress
+import dev.sasikanth.rss.reader.reader.page.SavedReadingPosition
 import dev.sasikanth.rss.reader.reader.ui.ImageClickEvent
 import dev.sasikanth.rss.reader.reader.ui.READER_BACKDROP_SCROLL_FADE_DISTANCE
 import dev.sasikanth.rss.reader.reader.ui.resolveReaderBackdropScrollVisibility
@@ -55,11 +63,16 @@ import dev.sasikanth.rss.reader.resources.icons.TwineIcons
 import dev.sasikanth.rss.reader.ui.AppTheme
 import dev.sasikanth.rss.reader.ui.PostSharedElementScope
 import dev.sasikanth.rss.reader.ui.rememberReaderBodyTransitionModifier
+import kotlinx.coroutines.FlowPreview
+import kotlinx.coroutines.flow.debounce
+import kotlinx.coroutines.flow.drop
+import kotlinx.coroutines.flow.filterNotNull
 import org.jetbrains.compose.resources.stringResource
 import twine.shared.generated.resources.Res
 import twine.shared.generated.resources.noReaderContent
 import twine.shared.generated.resources.openWebsite
 
+@OptIn(FlowPreview::class)
 @Composable
 internal fun ArticleReaderPage(
   readerPost: ResolvedPost,
@@ -85,8 +98,44 @@ internal fun ArticleReaderPage(
   onBackdropVisibilityProviderChanged: ((() -> Float)?) -> Unit = {},
   onDoubleTap: (() -> Unit)? = null,
   onTitleClick: (() -> Unit)? = null,
+  savedReadingPosition: SavedReadingPosition = SavedReadingPosition.None,
+  onReadingPositionChanged: (index: Int, offset: Int) -> Unit = { _, _ -> },
 ) {
   val listState = rememberLazyListState()
+  var hasRestoredReadingPosition by remember(readerPost.id) { mutableStateOf(false) }
+  val isContentReady = markdownContentState is State.Success
+  LaunchedEffect(readerPost.id, isContentReady, savedReadingPosition) {
+    if (hasRestoredReadingPosition || !isContentReady) return@LaunchedEffect
+    when (savedReadingPosition) {
+      SavedReadingPosition.Loading -> return@LaunchedEffect
+      SavedReadingPosition.None -> Unit
+      is SavedReadingPosition.At -> {
+        withFrameNanos {}
+        val lastIndex = listState.layoutInfo.totalItemsCount - 1
+        if (lastIndex >= 0) {
+          listState.scrollToItem(
+            index = savedReadingPosition.index.coerceAtMost(lastIndex),
+            scrollOffset = savedReadingPosition.offset,
+          )
+        }
+      }
+    }
+    hasRestoredReadingPosition = true
+  }
+  val currentOnReadingPositionChanged by rememberUpdatedState(onReadingPositionChanged)
+  LaunchedEffect(listState, readerPost.id) {
+    snapshotFlow {
+        if (hasRestoredReadingPosition) {
+          listState.firstVisibleItemIndex to listState.firstVisibleItemScrollOffset
+        } else {
+          null
+        }
+      }
+      .filterNotNull()
+      .drop(1)
+      .debounce(READING_POSITION_SAVE_DEBOUNCE_MS)
+      .collect { (index, offset) -> currentOnReadingPositionChanged(index, offset) }
+  }
   val hapticFeedback = LocalHapticFeedback.current
   val doubleTapModifier =
     remember(onDoubleTap, hapticFeedback) {
@@ -208,3 +257,5 @@ internal fun ArticleReaderPage(
     }
   }
 }
+
+private const val READING_POSITION_SAVE_DEBOUNCE_MS = 600L

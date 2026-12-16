@@ -82,6 +82,7 @@ class SettingsRepository(
   private val offlineImagesKey = booleanPreferencesKey("bramante_offline_images")
   private val offlineWifiOnlyKey = booleanPreferencesKey("bramante_offline_wifi_only")
   private val webViewFeedIdsKey = stringSetPreferencesKey("bramante_web_view_feed_ids")
+  private val readingPositionsKey = stringSetPreferencesKey("bramante_reading_positions")
   private val translateFeedIdsKey = stringSetPreferencesKey("bramante_translate_feed_ids")
   private val enableNotificationsKey = booleanPreferencesKey("enable_notifications")
   private val groupByFeedNotificationsKey = booleanPreferencesKey("group_by_feed_notifications")
@@ -506,6 +507,45 @@ class SettingsRepository(
     }
   }
 
+  /** Returns the saved list item index and scroll offset for [postId], if any. */
+  suspend fun readingPosition(postId: String): Pair<Int, Int>? {
+    val entries = dataStore.data.first()[readingPositionsKey].orEmpty()
+    return entries.firstNotNullOfOrNull { entry ->
+      val parts = entry.split(READING_POSITION_SEPARATOR)
+      if (parts.size == 4 && parts[0] == postId) {
+        val index = parts[1].toIntOrNull()
+        val offset = parts[2].toIntOrNull()
+        if (index != null && offset != null) index to offset else null
+      } else {
+        null
+      }
+    }
+  }
+
+  suspend fun saveReadingPosition(postId: String, index: Int, offset: Int) {
+    val now = Clock.System.now().toEpochMilliseconds()
+    dataStore.edit { preferences ->
+      val others =
+        preferences[readingPositionsKey].orEmpty().filterNot {
+          it.startsWith(postId + READING_POSITION_SEPARATOR)
+        }
+      val kept =
+        others
+          .sortedByDescending { it.substringAfterLast(READING_POSITION_SEPARATOR).toLongOrNull() }
+          .take(MAX_READING_POSITIONS - 1)
+      preferences[readingPositionsKey] =
+        (kept + listOf(postId, index, offset, now).joinToString(READING_POSITION_SEPARATOR)).toSet()
+    }
+  }
+
+  suspend fun clearReadingPosition(postId: String) {
+    dataStore.edit { preferences ->
+      val current = preferences[readingPositionsKey].orEmpty()
+      val updated = current.filterNot { it.startsWith(postId + READING_POSITION_SEPARATOR) }.toSet()
+      if (updated.size != current.size) preferences[readingPositionsKey] = updated
+    }
+  }
+
   suspend fun setFeedTranslates(feedId: String, translate: Boolean) {
     dataStore.edit { preferences ->
       val current = preferences[translateFeedIdsKey].orEmpty()
@@ -773,3 +813,6 @@ val AppFont.isPremium: Boolean
       AppFont.GoogleSans -> true
       else -> false
     }
+
+private const val READING_POSITION_SEPARATOR = "\t"
+private const val MAX_READING_POSITIONS = 300

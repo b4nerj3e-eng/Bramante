@@ -100,6 +100,20 @@ class ReaderPageViewModel(
 
   private var hasCheckedRememberedTranslation = false
 
+  private val _savedReadingPosition =
+    MutableStateFlow<SavedReadingPosition>(SavedReadingPosition.Loading)
+  val savedReadingPosition: StateFlow<SavedReadingPosition> = _savedReadingPosition
+
+  fun onReadingPositionChanged(index: Int, offset: Int) {
+    viewModelScope.launch {
+      if (index <= 0) {
+        settingsRepository.clearReadingPosition(readerPost.id)
+      } else {
+        settingsRepository.saveReadingPosition(readerPost.id, index, offset)
+      }
+    }
+  }
+
   private val _translation = MutableStateFlow<ReaderTranslation>(ReaderTranslation.Original)
   val translation: StateFlow<ReaderTranslation> = _translation
 
@@ -208,6 +222,12 @@ class ReaderPageViewModel(
   val showWebView: StateFlow<Boolean> = _showWebView
 
   init {
+    viewModelScope.launch {
+      val position = settingsRepository.readingPosition(readerPost.id)
+      _savedReadingPosition.value =
+        if (position == null) SavedReadingPosition.None
+        else SavedReadingPosition.At(index = position.first, offset = position.second)
+    }
     if (canShowWebView) {
       viewModelScope.launch {
         val opensInWebView =
@@ -476,6 +496,14 @@ class ReaderPageViewModel(
 }
 
 private const val LANGUAGE_SAMPLE_LINES = 5
+
+sealed interface SavedReadingPosition {
+  data object Loading : SavedReadingPosition
+
+  data object None : SavedReadingPosition
+
+  data class At(val index: Int, val offset: Int) : SavedReadingPosition
+}
 
 sealed interface ReaderTranslation {
   data object Original : ReaderTranslation
