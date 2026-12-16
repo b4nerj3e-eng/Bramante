@@ -24,3 +24,7 @@
 -keep class com.google.android.gms.common.internal.** { *; }
 -dontwarn com.google.mlkit.**
 -dontwarn com.google.android.gms.**
+-keep class com.google.firebase.components.** { *; }
+-keep class * implements com.google.firebase.components.ComponentRegistrar { *; }
+-keep class com.google.android.gms.tasks.** { *; }
+-dontwarn com.google.firebase.**
