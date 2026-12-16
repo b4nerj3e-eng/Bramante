@@ -116,6 +116,8 @@ import twine.shared.generated.resources.settingsOfflineImagesSubtitle
 import twine.shared.generated.resources.settingsOfflineImagesTitle
 import twine.shared.generated.resources.settingsOfflineWifiOnlySubtitle
 import twine.shared.generated.resources.settingsOfflineWifiOnlyTitle
+import twine.shared.generated.resources.settingsPinchToZoomSubtitle
+import twine.shared.generated.resources.settingsPinchToZoomTitle
 import twine.shared.generated.resources.settingsShowReaderViewSubtitle
 import twine.shared.generated.resources.settingsShowReaderViewTitle
 import twine.shared.generated.resources.settingsUpgradeToPremium
@@ -330,6 +332,15 @@ private fun SettingsBehaviorContent(
             subtitle = stringResource(Res.string.settingsInlineVideosSubtitle),
             checked = state.inlineVideos,
             onValueChanged = { newValue -> dispatch(SettingsEvent.ToggleInlineVideos(newValue)) },
+          )
+        }
+
+        item {
+          SettingsSwitchItem(
+            title = stringResource(Res.string.settingsPinchToZoomTitle),
+            subtitle = stringResource(Res.string.settingsPinchToZoomSubtitle),
+            checked = state.pinchToZoom,
+            onValueChanged = { newValue -> dispatch(SettingsEvent.TogglePinchToZoom(newValue)) },
           )
         }
 

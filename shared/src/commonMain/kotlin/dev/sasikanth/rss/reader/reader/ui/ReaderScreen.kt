@@ -150,7 +150,9 @@ import dev.sasikanth.rss.reader.reader.ReaderViewModel
 import dev.sasikanth.rss.reader.reader.page.ReaderPageViewModel
 import dev.sasikanth.rss.reader.reader.page.ReaderTranslation
 import dev.sasikanth.rss.reader.reader.page.ReaderTranslationMessage
+import dev.sasikanth.rss.reader.reader.page.ui.LocalReaderFontScaleController
 import dev.sasikanth.rss.reader.reader.page.ui.MediaControls
+import dev.sasikanth.rss.reader.reader.page.ui.ReaderFontScaleController
 import dev.sasikanth.rss.reader.reader.page.ui.ReaderPage
 import dev.sasikanth.rss.reader.reader.page.ui.ReaderSleepTimerContent
 import dev.sasikanth.rss.reader.reader.page.ui.nextPlaybackSpeed
@@ -487,6 +489,14 @@ internal fun ReaderScreen(
       state.readerFontScaleFactor
     } else {
       initialAppearance.fontScaleFactor
+    }
+  val currentFontScaleFactor by rememberUpdatedState(effectiveFontScaleFactor)
+  val fontScaleController =
+    remember(viewModel) {
+      ReaderFontScaleController(
+        current = { currentFontScaleFactor },
+        onChange = { factor -> viewModel.dispatch(ReaderEvent.UpdateFontScaleFactor(factor)) },
+      )
     }
   val effectiveLineHeightScaleFactor =
     if (state.hasLoadedAppearanceSettings || initialAppearance == null) {
@@ -1192,6 +1202,7 @@ internal fun ReaderScreen(
                       CompositionLocalProvider(
                         LocalViewConfiguration provides baseViewConfiguration,
                         LocalReaderScrollReporter provides barVisibility::onContentScroll,
+                        LocalReaderFontScaleController provides fontScaleController,
                       ) {
                         val readerPost =
                           if (page in 0 until posts.itemCount) {

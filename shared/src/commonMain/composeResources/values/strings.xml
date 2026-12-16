@@ -775,6 +775,8 @@
   <string name="settingsListDaySeparatorsTitle">Group by day</string>
   <string name="settingsListDaySeparatorsSubtitle">Show headings such as Today or Yesterday between articles</string>
   <string name="settingsInlineVideosTitle">Play videos in the article</string>
+  <string name="settingsPinchToZoomTitle">Pinch to zoom</string>
+  <string name="settingsPinchToZoomSubtitle">In the RSS view it changes the text size; in the web view it zooms the page even if the site disallows it</string>
   <string name="settingsInlineVideosSubtitle">Play YouTube videos inside the article instead of opening another app</string>
   <string name="settingsHeaderOffline">Offline reading</string>
   <string name="settingsOfflineImagesTitle">Download images for offline reading</string>

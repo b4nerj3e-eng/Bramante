@@ -80,6 +80,7 @@ class SettingsRepository(
   private val doubleTapWebViewKey = booleanPreferencesKey("bramante_double_tap_web_view")
   private val fullWidthImagesKey = booleanPreferencesKey("bramante_full_width_images")
   private val inlineVideosKey = booleanPreferencesKey("bramante_inline_videos")
+  private val pinchToZoomKey = booleanPreferencesKey("bramante_pinch_to_zoom")
   private val offlineImagesKey = booleanPreferencesKey("bramante_offline_images")
   private val offlineWifiOnlyKey = booleanPreferencesKey("bramante_offline_wifi_only")
   private val webViewFeedIdsKey = stringSetPreferencesKey("bramante_web_view_feed_ids")
@@ -267,6 +268,9 @@ class SettingsRepository(
     dataStore.data
       .map { preferences -> preferences[inlineVideosKey] ?: true }
       .distinctUntilChanged()
+
+  val pinchToZoom: Flow<Boolean> =
+    dataStore.data.map { preferences -> preferences[pinchToZoomKey] ?: true }.distinctUntilChanged()
 
   val postListStyle: Flow<PostListStyle> =
     dataStore.data
@@ -507,6 +511,10 @@ class SettingsRepository(
 
   suspend fun toggleInlineVideos(value: Boolean) {
     dataStore.edit { preferences -> preferences[inlineVideosKey] = value }
+  }
+
+  suspend fun togglePinchToZoom(value: Boolean) {
+    dataStore.edit { preferences -> preferences[pinchToZoomKey] = value }
   }
 
   suspend fun toggleListImageBelowTitle(value: Boolean) {

@@ -36,6 +36,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.viewinterop.AndroidView
+import dev.sasikanth.rss.reader.reader.page.LocalReaderPreferences
 import dev.sasikanth.rss.reader.reader.ui.LocalReaderScrollReporter
 import dev.sasikanth.rss.reader.utils.FullscreenWebChromeClient
 
@@ -52,6 +53,9 @@ internal actual fun ReaderWebView(
   val currentOnDoubleTap by rememberUpdatedState(onDoubleTap)
   val hapticFeedback = LocalHapticFeedback.current
   val currentScrollReporter by rememberUpdatedState(LocalReaderScrollReporter.current)
+  val currentOnMediaLongPress by rememberUpdatedState(LocalOnMediaLongPress.current)
+  val pinchToZoom = LocalReaderPreferences.current.pinchToZoom
+  val currentPinchToZoom by rememberUpdatedState(pinchToZoom)
   var webViewRef by remember { mutableStateOf<WebView?>(null) }
 
   LaunchedEffect(webViewRef, active) {
@@ -99,10 +103,12 @@ internal actual fun ReaderWebView(
 
             override fun onPageCommitVisible(view: WebView, url: String?) {
               view.evaluateJavascript(MEDIA_POLICY_SCRIPT, null)
+              if (currentPinchToZoom) view.evaluateJavascript(ALLOW_ZOOM_SCRIPT, null)
             }
 
             override fun onPageFinished(view: WebView, url: String?) {
               view.evaluateJavascript(MEDIA_POLICY_SCRIPT, null)
+              if (currentPinchToZoom) view.evaluateJavascript(ALLOW_ZOOM_SCRIPT, null)
             }
           }
 
@@ -117,11 +123,42 @@ internal actual fun ReaderWebView(
               }
             },
           )
+        // Long press on an image or a video opens the same menu as in the RSS view (save, share,
+        // copy link). Images are found by the WebView itself; videos are looked up in the page.
+        var lastTouchX = 0f
+        var lastTouchY = 0f
+        setOnLongClickListener { view ->
+          val onMediaLongPress = currentOnMediaLongPress ?: return@setOnLongClickListener false
+          val webView = view as WebView
+          val hit = webView.hitTestResult
+          val imageUrl =
+            hit.extra?.takeIf {
+              (hit.type == WebView.HitTestResult.IMAGE_TYPE ||
+                hit.type == WebView.HitTestResult.SRC_IMAGE_ANCHOR_TYPE) &&
+                (it.startsWith("http://") || it.startsWith("https://"))
+            }
+          if (imageUrl != null) {
+            onMediaLongPress(ReaderMedia.Image(imageUrl))
+            return@setOnLongClickListener true
+          }
+          val density = webView.resources.displayMetrics.density
+          val x = lastTouchX / density
+          val y = lastTouchY / density
+          webView.evaluateJavascript(videoAtPointScript(x, y)) { result ->
+            val videoUrl = result?.trim('"')?.takeIf { it.startsWith("http") }
+            if (videoUrl != null) onMediaLongPress(ReaderMedia.Video(videoUrl))
+          }
+          false
+        }
         setOnScrollChangeListener { _, _, scrollY, _, oldScrollY ->
           currentScrollReporter((scrollY - oldScrollY).toFloat())
         }
         setOnTouchListener { view, event ->
           gestureDetector.onTouchEvent(event)
+          if (event.actionMasked == MotionEvent.ACTION_DOWN) {
+            lastTouchX = event.x
+            lastTouchY = event.y
+          }
           // Tell the page about the touch from here as well: some sites stop touch events before
           // they reach the media script, which would then take the user's tap on play for
           // autoplay and pause the video.
@@ -146,6 +183,40 @@ internal actual fun ReaderWebView(
     },
   )
 }
+
+private fun videoAtPointScript(x: Float, y: Float): String =
+  """
+  (function() {
+    var el = document.elementFromPoint($x, $y);
+    var v = null;
+    for (var n = el; n && !v; n = n.parentElement) {
+      if (n instanceof HTMLVideoElement) v = n;
+      else if (n.querySelector) v = n.querySelector('video');
+    }
+    if (!v) return '';
+    var src = v.currentSrc || v.src;
+    if (!src) { var s = v.querySelector('source[src]'); if (s) src = s.src; }
+    return src && /^https?:/.test(src) ? src : '';
+  })();
+  """
+    .trimIndent()
+
+// Lets the user pinch to zoom on sites whose viewport forbids it.
+private val ALLOW_ZOOM_SCRIPT =
+  """
+  (function() {
+    var content = 'width=device-width, initial-scale=1, minimum-scale=0.5, maximum-scale=10, user-scalable=yes';
+    var metas = document.querySelectorAll('meta[name=viewport]');
+    if (metas.length === 0) {
+      var m = document.createElement('meta');
+      m.name = 'viewport';
+      (document.head || document.documentElement).appendChild(m);
+      metas = [m];
+    }
+    for (var i = 0; i < metas.length; i++) metas[i].setAttribute('content', content);
+  })();
+  """
+    .trimIndent()
 
 private const val NATIVE_TOUCH_SCRIPT = "window.__bramanteNativeTouch = Date.now();"
 
