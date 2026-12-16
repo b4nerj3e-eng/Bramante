@@ -120,8 +120,17 @@ internal actual fun ReaderWebView(
         setOnScrollChangeListener { _, _, scrollY, _, oldScrollY ->
           currentScrollReporter((scrollY - oldScrollY).toFloat())
         }
-        setOnTouchListener { _, event ->
+        setOnTouchListener { view, event ->
           gestureDetector.onTouchEvent(event)
+          // Tell the page about the touch from here as well: some sites stop touch events before
+          // they reach the media script, which would then take the user's tap on play for
+          // autoplay and pause the video.
+          if (
+            event.actionMasked == MotionEvent.ACTION_DOWN ||
+              event.actionMasked == MotionEvent.ACTION_UP
+          ) {
+            (view as WebView).evaluateJavascript(NATIVE_TOUCH_SCRIPT, null)
+          }
           false
         }
 
@@ -138,6 +147,8 @@ internal actual fun ReaderWebView(
   )
 }
 
+private const val NATIVE_TOUCH_SCRIPT = "window.__bramanteNativeTouch = Date.now();"
+
 private const val PAUSE_MEDIA_SCRIPT =
   "document.querySelectorAll('video,audio').forEach(function(m){try{m.pause();}catch(e){}});"
 
@@ -151,14 +162,17 @@ private val MEDIA_POLICY_SCRIPT =
     window.__bramanteMedia = true;
     var lastTouch = 0;
     function touched() { lastTouch = Date.now(); }
-    ['pointerdown', 'touchstart', 'click'].forEach(function(t) {
-      document.addEventListener(t, touched, true);
+    ['pointerdown', 'touchstart', 'touchend', 'click'].forEach(function(t) {
+      window.addEventListener(t, touched, true);
     });
+    function sinceTouch() {
+      return Date.now() - Math.max(lastTouch, window.__bramanteNativeTouch || 0);
+    }
     function isGifLike(v) { return v.loop && !v.controls && v.muted; }
     document.addEventListener('play', function(e) {
       var v = e.target;
       if (!(v instanceof HTMLMediaElement)) return;
-      if (Date.now() - lastTouch > 2000) {
+      if (sinceTouch() > 2000) {
         if (!(v instanceof HTMLVideoElement && isGifLike(v))) v.pause();
         return;
       }
