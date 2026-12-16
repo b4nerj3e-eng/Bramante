@@ -23,4 +23,9 @@ import androidx.compose.ui.Modifier
 internal actual val isReaderWebViewSupported: Boolean = false
 
 @Composable
-internal actual fun ReaderWebView(url: String, onDoubleTap: () -> Unit, modifier: Modifier) = Unit
+internal actual fun ReaderWebView(
+  url: String,
+  onDoubleTap: () -> Unit,
+  active: Boolean,
+  modifier: Modifier,
+) = Unit

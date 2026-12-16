@@ -34,8 +34,13 @@ fun String.removeLineBreaks(): String {
 
 internal const val DEFAULT_DISPLAY_TEXT_MAX_LENGTH = 500
 
+private const val ENTITY_GAP = "[\\s\\p{Z}\\p{Cf}]"
+
 private val htmlEntityRegex =
-  Regex("(\\s?)&(?:amp;)*(\\s*)(#\\d+|#[xX][0-9a-fA-F]+|[a-zA-Z][a-zA-Z0-9]*);")
+  Regex(
+    "($ENTITY_GAP?)[&\\uFF06\\uFE60](?:$ENTITY_GAP*amp;)*($ENTITY_GAP*)" +
+      "(#\\d+|#[xX][0-9a-fA-F]+|[a-zA-Z][a-zA-Z0-9]*);"
+  )
 
 /**
  * Decodes HTML entities that are still left in feed text, which happens when a feed escapes them
@@ -46,7 +51,7 @@ private val htmlEntityRegex =
 fun String.decodeLeftoverHtmlEntities(): String {
   var decoded = this
   repeat(3) {
-    if (!decoded.contains('&')) return decoded
+    if (!htmlEntityRegex.containsMatchIn(decoded)) return decoded
     val source = decoded
     decoded =
       htmlEntityRegex.replace(source) { match ->

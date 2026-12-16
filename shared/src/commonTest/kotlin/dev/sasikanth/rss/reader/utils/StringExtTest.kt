@@ -93,6 +93,7 @@ class StringExtTest {
       "12 A&amp;amp; Ntilde;OS DE PRISI&amp;amp; Oacute;N".decodeLeftoverHtmlEntities(),
     )
     assertEquals("12 AÑOS", "12 A & Ntilde;OS".decodeLeftoverHtmlEntities())
+    assertEquals("están", "est&amp;\u00A0aacute;n".decodeLeftoverHtmlEntities())
     assertEquals("x é y", "x &#233; y".decodeLeftoverHtmlEntities())
     assertEquals("Tom & Jerry; fun", "Tom & Jerry; fun".decodeLeftoverHtmlEntities())
   }

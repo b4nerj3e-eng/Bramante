@@ -25,8 +25,12 @@ import android.webkit.WebResourceRequest
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
@@ -38,10 +42,26 @@ internal actual val isReaderWebViewSupported: Boolean = true
 
 @SuppressLint("SetJavaScriptEnabled", "ClickableViewAccessibility")
 @Composable
-internal actual fun ReaderWebView(url: String, onDoubleTap: () -> Unit, modifier: Modifier) {
+internal actual fun ReaderWebView(
+  url: String,
+  onDoubleTap: () -> Unit,
+  active: Boolean,
+  modifier: Modifier,
+) {
   val currentOnDoubleTap by rememberUpdatedState(onDoubleTap)
   val hapticFeedback = LocalHapticFeedback.current
   val currentScrollReporter by rememberUpdatedState(LocalReaderScrollReporter.current)
+  var webViewRef by remember { mutableStateOf<WebView?>(null) }
+
+  LaunchedEffect(webViewRef, active) {
+    val webView = webViewRef ?: return@LaunchedEffect
+    if (active) {
+      webView.onResume()
+    } else {
+      webView.evaluateJavascript(PAUSE_MEDIA_SCRIPT, null)
+      webView.onPause()
+    }
+  }
 
   AndroidView(
     modifier = modifier,
@@ -58,7 +78,6 @@ internal actual fun ReaderWebView(url: String, onDoubleTap: () -> Unit, modifier
         settings.useWideViewPort = true
         settings.builtInZoomControls = true
         settings.displayZoomControls = false
-        settings.mediaPlaybackRequiresUserGesture = false
         webChromeClient = FullscreenWebChromeClient(context).also { tag = it }
         webViewClient =
           object : WebViewClient() {
@@ -70,8 +89,12 @@ internal actual fun ReaderWebView(url: String, onDoubleTap: () -> Unit, modifier
               return scheme != "http" && scheme != "https"
             }
 
+            override fun onPageCommitVisible(view: WebView, url: String?) {
+              view.evaluateJavascript(MEDIA_POLICY_SCRIPT, null)
+            }
+
             override fun onPageFinished(view: WebView, url: String?) {
-              view.evaluateJavascript(UNMUTE_VIDEOS_SCRIPT, null)
+              view.evaluateJavascript(MEDIA_POLICY_SCRIPT, null)
             }
           }
 
@@ -95,6 +118,7 @@ internal actual fun ReaderWebView(url: String, onDoubleTap: () -> Unit, modifier
         }
 
         loadUrl(url)
+        webViewRef = this
       }
     },
     onRelease = { webView ->
@@ -105,25 +129,39 @@ internal actual fun ReaderWebView(url: String, onDoubleTap: () -> Unit, modifier
   )
 }
 
-// Pages often ship their videos muted. Sound is turned on once per video, when it starts playing or
-// right away for videos with controls, so the user can still mute it afterwards. Silent looping
-// clips without controls (used like GIFs) are left alone.
-private val UNMUTE_VIDEOS_SCRIPT =
+private const val PAUSE_MEDIA_SCRIPT =
+  "document.querySelectorAll('video,audio').forEach(function(m){try{m.pause();}catch(e){}});"
+
+// Nothing plays on its own: a video that starts without a recent tap is paused, except silent
+// looping clips without controls (used like GIFs). Videos the user starts are unmuted once, so the
+// user can still mute them afterwards.
+private val MEDIA_POLICY_SCRIPT =
   """
   (function() {
-    if (window.__bramanteUnmute) return;
-    window.__bramanteUnmute = true;
-    function unmute(v) {
-      if (!(v instanceof HTMLVideoElement) || v.dataset.bramanteUnmuted) return;
-      if (v.loop && !v.controls) return;
-      v.dataset.bramanteUnmuted = '1';
-      v.defaultMuted = false;
-      v.muted = false;
-      v.removeAttribute('muted');
-      if (v.volume === 0) v.volume = 1;
-    }
-    document.addEventListener('play', function(e) { unmute(e.target); }, true);
-    document.querySelectorAll('video[controls]').forEach(unmute);
+    if (window.__bramanteMedia) return;
+    window.__bramanteMedia = true;
+    var lastTouch = 0;
+    function touched() { lastTouch = Date.now(); }
+    ['pointerdown', 'touchstart', 'click'].forEach(function(t) {
+      document.addEventListener(t, touched, true);
+    });
+    function isGifLike(v) { return v.loop && !v.controls && v.muted; }
+    document.addEventListener('play', function(e) {
+      var v = e.target;
+      if (!(v instanceof HTMLMediaElement)) return;
+      if (Date.now() - lastTouch > 2000) {
+        if (!(v instanceof HTMLVideoElement && isGifLike(v))) v.pause();
+        return;
+      }
+      if (v instanceof HTMLVideoElement && !v.dataset.bramanteUnmuted && !isGifLike(v)) {
+        v.dataset.bramanteUnmuted = '1';
+        v.muted = false;
+        if (v.volume === 0) v.volume = 1;
+      }
+    }, true);
+    document.querySelectorAll('video,audio').forEach(function(m) {
+      if (!m.paused && !(m instanceof HTMLVideoElement && isGifLike(m))) m.pause();
+    });
   })();
   """
     .trimIndent()
