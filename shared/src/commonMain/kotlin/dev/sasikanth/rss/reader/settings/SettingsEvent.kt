@@ -85,6 +85,14 @@ sealed interface SettingsEvent {
 
   data class ToggleInlineVideos(val value: Boolean) : SettingsEvent
 
+  data class ToggleListImageBelowTitle(val value: Boolean) : SettingsEvent
+
+  data class ToggleListItemDividers(val value: Boolean) : SettingsEvent
+
+  data class ToggleListFeedColorBar(val value: Boolean) : SettingsEvent
+
+  data class ToggleListDaySeparators(val value: Boolean) : SettingsEvent
+
   data class ToggleOfflineImages(val value: Boolean) : SettingsEvent
 
   data class ToggleOfflineWifiOnly(val value: Boolean) : SettingsEvent

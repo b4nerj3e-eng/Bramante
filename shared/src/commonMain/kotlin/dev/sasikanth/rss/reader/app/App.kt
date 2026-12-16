@@ -165,6 +165,7 @@ import dev.sasikanth.rss.reader.utils.LocalAmoledSetting
 import dev.sasikanth.rss.reader.utils.LocalBlockImage
 import dev.sasikanth.rss.reader.utils.LocalHasPointer
 import dev.sasikanth.rss.reader.utils.LocalInAppRating
+import dev.sasikanth.rss.reader.utils.LocalPostListStyle
 import dev.sasikanth.rss.reader.utils.LocalRootWindowSizeClass
 import dev.sasikanth.rss.reader.utils.LocalShortcutDispatcher
 import dev.sasikanth.rss.reader.utils.LocalShowFeedFavIconSetting
@@ -289,6 +290,7 @@ fun App(
     LocalShowFeedFavIconSetting provides appState.showFeedFavIcon,
     LocalSeedColorExtractor provides seedColorExtractor,
     LocalBlockImage provides appState.blockImages,
+    LocalPostListStyle provides appState.postListStyle,
     LocalAmoledSetting provides appState.useAmoled,
     LocalAppFont provides appState.appFont,
     LocalAppFontScale provides appState.appFontScaleFactor,

@@ -85,4 +85,15 @@ class StringExtTest {
     assertEquals("Tom & Jerry", "Tom &amp;amp; Jerry".truncateForDisplay())
     assertEquals("Plain title", "Plain title".truncateForDisplay())
   }
+
+  @Test
+  fun decodeLeftoverHtmlEntities_withMangledEntities_decodesThem() {
+    assertEquals(
+      "12 AÑOS DE PRISIÓN",
+      "12 A&amp;amp; Ntilde;OS DE PRISI&amp;amp; Oacute;N".decodeLeftoverHtmlEntities(),
+    )
+    assertEquals("12 AÑOS", "12 A & Ntilde;OS".decodeLeftoverHtmlEntities())
+    assertEquals("x é y", "x &#233; y".decodeLeftoverHtmlEntities())
+    assertEquals("Tom & Jerry; fun", "Tom & Jerry; fun".decodeLeftoverHtmlEntities())
+  }
 }

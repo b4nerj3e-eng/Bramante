@@ -109,6 +109,7 @@ import dev.sasikanth.rss.reader.ui.rememberPostSharedImageTransition
 import dev.sasikanth.rss.reader.utils.Constants
 import dev.sasikanth.rss.reader.utils.LocalBlockImage
 import dev.sasikanth.rss.reader.utils.LocalHasPointer
+import dev.sasikanth.rss.reader.utils.LocalPostListStyle
 import dev.sasikanth.rss.reader.utils.LocalWindowSizeClass
 import dev.sasikanth.rss.reader.utils.disableAnimation
 import dev.sasikanth.rss.reader.utils.formatRelativeTime
@@ -336,8 +337,10 @@ internal fun ExpandedPostListItem(
           .semantics { contentDescription = displayTitle }
           .padding(start = 16.dp, top = 16.dp, end = 16.dp, bottom = 8.dp)
     ) {
-      if (!blockImages && thumbnailUrl != null) {
-        val url = thumbnailUrl
+      val showImage = !blockImages && thumbnailUrl != null
+      val imageBelowTitle = LocalPostListStyle.current.imageBelowTitle
+      val postImage: @Composable () -> Unit = {
+        val url = thumbnailUrl!!
         val sizeClass = LocalWindowSizeClass.current
         val imageMaxHeight =
           when {
@@ -395,7 +398,10 @@ internal fun ExpandedPostListItem(
             contentScale = ContentScale.Crop,
           )
         }
+      }
 
+      if (showImage && !imageBelowTitle) {
+        postImage()
         Spacer(Modifier.requiredHeight(14.dp))
       }
 
@@ -417,6 +423,11 @@ internal fun ExpandedPostListItem(
           maxLines = 3,
           overflow = TextOverflow.Ellipsis,
         )
+      }
+
+      if (showImage && imageBelowTitle) {
+        Spacer(Modifier.requiredHeight(12.dp))
+        postImage()
       }
 
       Spacer(Modifier.requiredHeight(8.dp))

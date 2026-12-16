@@ -28,6 +28,7 @@ import androidx.datastore.preferences.core.stringSetPreferencesKey
 import dev.sasikanth.rss.reader.app.AppIcon
 import dev.sasikanth.rss.reader.app.AppInfo
 import dev.sasikanth.rss.reader.app.LegacyAppIcon
+import dev.sasikanth.rss.reader.core.model.local.PostListStyle
 import dev.sasikanth.rss.reader.core.model.local.PostsSortOrder
 import dev.sasikanth.rss.reader.core.model.local.PostsType
 import dev.sasikanth.rss.reader.core.model.local.ThemeVariant
@@ -84,6 +85,10 @@ class SettingsRepository(
   private val webViewFeedIdsKey = stringSetPreferencesKey("bramante_web_view_feed_ids")
   private val readingPositionsKey = stringSetPreferencesKey("bramante_reading_positions")
   private val translateFeedIdsKey = stringSetPreferencesKey("bramante_translate_feed_ids")
+  private val listImageBelowTitleKey = booleanPreferencesKey("bramante_list_image_below_title")
+  private val listItemDividersKey = booleanPreferencesKey("bramante_list_item_dividers")
+  private val listFeedColorBarKey = booleanPreferencesKey("bramante_list_feed_color_bar")
+  private val listDaySeparatorsKey = booleanPreferencesKey("bramante_list_day_separators")
   private val enableNotificationsKey = booleanPreferencesKey("enable_notifications")
   private val groupByFeedNotificationsKey = booleanPreferencesKey("group_by_feed_notifications")
   private val downloadFullContentKey = booleanPreferencesKey("download_full_content")
@@ -261,6 +266,18 @@ class SettingsRepository(
   val inlineVideos: Flow<Boolean> =
     dataStore.data
       .map { preferences -> preferences[inlineVideosKey] ?: true }
+      .distinctUntilChanged()
+
+  val postListStyle: Flow<PostListStyle> =
+    dataStore.data
+      .map { preferences ->
+        PostListStyle(
+          imageBelowTitle = preferences[listImageBelowTitleKey] ?: true,
+          itemDividers = preferences[listItemDividersKey] ?: true,
+          feedColorBar = preferences[listFeedColorBarKey] ?: false,
+          daySeparators = preferences[listDaySeparatorsKey] ?: false,
+        )
+      }
       .distinctUntilChanged()
 
   val offlineImages: Flow<Boolean> =
@@ -490,6 +507,22 @@ class SettingsRepository(
 
   suspend fun toggleInlineVideos(value: Boolean) {
     dataStore.edit { preferences -> preferences[inlineVideosKey] = value }
+  }
+
+  suspend fun toggleListImageBelowTitle(value: Boolean) {
+    dataStore.edit { preferences -> preferences[listImageBelowTitleKey] = value }
+  }
+
+  suspend fun toggleListItemDividers(value: Boolean) {
+    dataStore.edit { preferences -> preferences[listItemDividersKey] = value }
+  }
+
+  suspend fun toggleListFeedColorBar(value: Boolean) {
+    dataStore.edit { preferences -> preferences[listFeedColorBarKey] = value }
+  }
+
+  suspend fun toggleListDaySeparators(value: Boolean) {
+    dataStore.edit { preferences -> preferences[listDaySeparatorsKey] = value }
   }
 
   suspend fun toggleOfflineImages(value: Boolean) {
