@@ -1,7 +1,8 @@
 name: Bramante APK
 
 # Compila la APK de Bramante (variante FOSS, sin facturación ni Bugsnag)
-# y la deja como artefacto descargable de la ejecución.
+# y la deja como artefacto descargable de la ejecución. En cada push a main
+# la publica además como Release de GitHub.
 
 on:
   push:
@@ -16,6 +17,8 @@ concurrency:
 jobs:
   build-apk:
     runs-on: ubuntu-latest
+    permissions:
+      contents: write
     timeout-minutes: 60
     env:
       TERM: dumb
@@ -53,6 +56,20 @@ jobs:
           name: bramante-${{ github.run_number }}
           path: androidApp/build/outputs/apk/foss/release/*.apk
           retention-days: 30
+
+      - name: Publish release
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: v0.1.${{ github.run_number }}
+        run: |
+          apk="$(ls androidApp/build/outputs/apk/foss/release/*.apk | head -n 1)"
+          cp "$apk" "$RUNNER_TEMP/bramante-$TAG.apk"
+          gh release create "$TAG" "$RUNNER_TEMP/bramante-$TAG.apk" \
+            --target "$GITHUB_SHA" \
+            --title "Bramante $TAG" \
+            --notes "APK de Bramante compilada desde main ($GITHUB_SHA)." \
+            --latest
 
       - name: Remove signing key
         if: always()
