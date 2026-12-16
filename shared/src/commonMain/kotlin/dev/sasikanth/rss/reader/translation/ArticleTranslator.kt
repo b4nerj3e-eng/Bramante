@@ -25,7 +25,48 @@ internal sealed interface TranslationOutcome {
 
   data object Unavailable : TranslationOutcome
 
-  data object Failed : TranslationOutcome
+  data class Failed(val reason: String?) : TranslationOutcome
+}
+
+private val spanishMarkers =
+  setOf(
+    "el",
+    "la",
+    "los",
+    "las",
+    "de",
+    "del",
+    "que",
+    "y",
+    "en",
+    "un",
+    "una",
+    "por",
+    "con",
+    "para",
+    "se",
+    "es",
+    "al",
+    "lo",
+    "como",
+    "más",
+    "su",
+    "sus",
+    "pero",
+    "ha",
+    "han",
+    "este",
+    "esta",
+  )
+
+private val wordRegex = Regex("""\p{L}+""")
+
+/** Cheap check so Spanish articles never need the language model. */
+internal fun looksSpanish(text: String): Boolean {
+  val words = wordRegex.findAll(text.lowercase()).map { it.value }.toList()
+  if (words.size < 4) return false
+  val markers = words.count { it in spanishMarkers }
+  return markers.toFloat() / words.size >= 0.15f
 }
 
 /**

@@ -1429,7 +1429,9 @@ private fun ReaderSettledActionsPanel(
         when (message) {
           ReaderTranslationMessage.AlreadyInSpanish -> translationAlreadySpanish
           ReaderTranslationMessage.UnsupportedLanguage -> translationUnsupported
-          ReaderTranslationMessage.Failed -> translationFailed
+          is ReaderTranslationMessage.Failed ->
+            if (message.reason.isNullOrBlank()) translationFailed
+            else "$translationFailed (${message.reason})"
         }
       )
     }

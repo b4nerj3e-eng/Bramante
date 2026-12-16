@@ -34,13 +34,22 @@ internal actual suspend fun translateToSpanish(
   texts: List<String>,
   languageSample: String,
 ): TranslationOutcome {
+  if (looksSpanish(languageSample)) return TranslationOutcome.AlreadyInTargetLanguage
+
   return try {
-    val languageIdentifier = LanguageIdentification.getClient()
     val languageTag =
       try {
-        languageIdentifier.identifyLanguage(languageSample).await()
-      } finally {
-        languageIdentifier.close()
+        val languageIdentifier = LanguageIdentification.getClient()
+        try {
+          languageIdentifier.identifyLanguage(languageSample).await()
+        } finally {
+          languageIdentifier.close()
+        }
+      } catch (e: CancellationException) {
+        throw e
+      } catch (e: Exception) {
+        Logger.e(e) { "Language identification failed, assuming English" }
+        TranslateLanguage.ENGLISH
       }
 
     if (languageTag == UNDETERMINED_LANGUAGE) return TranslationOutcome.UnsupportedLanguage
@@ -68,7 +77,7 @@ internal actual suspend fun translateToSpanish(
     throw e
   } catch (e: Exception) {
     Logger.e(e) { "Article translation failed" }
-    TranslationOutcome.Failed
+    TranslationOutcome.Failed(reason = e.message ?: e::class.simpleName)
   }
 }
 

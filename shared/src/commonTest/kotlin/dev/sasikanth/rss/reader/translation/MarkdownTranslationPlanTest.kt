@@ -60,6 +60,15 @@ class MarkdownTranslationPlanTest {
   }
 
   @Test
+  fun detectsSpanishText() {
+    assertEquals(
+      true,
+      looksSpanish("El líder del PP ha reaccionado a la condena a 12 años de cárcel"),
+    )
+    assertEquals(false, looksSpanish("The leader of the party reacted to the sentence today"))
+  }
+
+  @Test
   fun dropsLinksWhenTranslationLosesBrackets() {
     val plan = MarkdownTranslationPlan.create("See [this](https://example.com) post")
 

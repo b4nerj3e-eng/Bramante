@@ -437,10 +437,13 @@ class ReaderPageViewModel(
           _translation.value = ReaderTranslation.Original
           _translationMessages.emit(ReaderTranslationMessage.UnsupportedLanguage)
         }
-        TranslationOutcome.Unavailable,
-        TranslationOutcome.Failed -> {
+        TranslationOutcome.Unavailable -> {
           _translation.value = ReaderTranslation.Original
-          _translationMessages.emit(ReaderTranslationMessage.Failed)
+          _translationMessages.emit(ReaderTranslationMessage.Failed(reason = null))
+        }
+        is TranslationOutcome.Failed -> {
+          _translation.value = ReaderTranslation.Original
+          _translationMessages.emit(ReaderTranslationMessage.Failed(reason = outcome.reason))
         }
       }
     }
@@ -463,10 +466,12 @@ sealed interface ReaderTranslation {
   data class Translated(val title: String, val markdown: String) : ReaderTranslation
 }
 
-enum class ReaderTranslationMessage {
-  AlreadyInSpanish,
-  UnsupportedLanguage,
-  Failed,
+sealed interface ReaderTranslationMessage {
+  data object AlreadyInSpanish : ReaderTranslationMessage
+
+  data object UnsupportedLanguage : ReaderTranslationMessage
+
+  data class Failed(val reason: String?) : ReaderTranslationMessage
 }
 
 private val COMPLETION_TOLERANCE = 5.seconds.inWholeMilliseconds
