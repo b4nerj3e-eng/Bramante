@@ -21,6 +21,7 @@ import android.annotation.SuppressLint
 import android.view.GestureDetector
 import android.view.MotionEvent
 import android.view.ViewGroup
+import android.webkit.CookieManager
 import android.webkit.WebResourceRequest
 import android.webkit.WebView
 import android.webkit.WebViewClient
@@ -78,7 +79,14 @@ internal actual fun ReaderWebView(
         settings.useWideViewPort = true
         settings.builtInZoomControls = true
         settings.displayZoomControls = false
-        webChromeClient = FullscreenWebChromeClient(context).also { tag = it }
+        // Comment systems such as Disqus sign in through a popup window and keep the session in
+        // third-party cookies, so both are allowed here. Cookies persist across app restarts.
+        settings.javaScriptCanOpenWindowsAutomatically = true
+        settings.setSupportMultipleWindows(true)
+        val cookieManager = CookieManager.getInstance()
+        cookieManager.setAcceptCookie(true)
+        cookieManager.setAcceptThirdPartyCookies(this, true)
+        webChromeClient = FullscreenWebChromeClient(context, allowPopups = true).also { tag = it }
         webViewClient =
           object : WebViewClient() {
             override fun shouldOverrideUrlLoading(
@@ -123,6 +131,7 @@ internal actual fun ReaderWebView(
     },
     onRelease = { webView ->
       (webView.tag as? FullscreenWebChromeClient)?.release()
+      CookieManager.getInstance().flush()
       webView.stopLoading()
       webView.destroy()
     },
