@@ -26,5 +26,6 @@ internal expect val isReaderWebViewSupported: Boolean
 internal expect fun ReaderWebView(
   url: String,
   onDoubleTap: () -> Unit,
+  active: Boolean,
   modifier: Modifier = Modifier,
 )

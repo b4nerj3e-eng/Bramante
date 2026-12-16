@@ -222,6 +222,7 @@ internal fun ReaderPage(
           ReaderWebView(
             url = readerPost.link,
             onDoubleTap = pageViewModel::toggleWebView,
+            active = pagerState.settledPage == page,
             modifier =
               Modifier.fillMaxSize().padding(top = contentPaddingValues.calculateTopPadding()),
           )
