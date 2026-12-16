@@ -143,7 +143,7 @@ import twine.shared.generated.resources.unBookmark
 
 private val PillShape = RoundedCornerShape(50)
 private val BottomBarHeight = 64.dp
-private val IconSlotWidth = 52.dp
+private val IconSlotWidth = 44.dp
 private val MiniArtworkSize = 36.dp
 private val MiniArtworkSlotSize = 42.dp
 private val DockedArtworkSize = 28.dp
@@ -236,7 +236,7 @@ internal fun ReaderActionPill(
 
   val transition = updateTransition(isToggleActive)
   val toggleWidthState =
-    transition.animateDp(transitionSpec = { ToggleSpringSpec }) { if (it) 88.dp else 72.dp }
+    transition.animateDp(transitionSpec = { ToggleSpringSpec }) { if (it) 80.dp else 64.dp }
   val toggleVerticalPaddingState =
     transition.animateDp(transitionSpec = { ToggleSpringSpec }) { if (it) 8.dp else 12.dp }
   val toggleProgressState = transition.animateFloat { if (it) 1f else 0f }
@@ -314,7 +314,7 @@ internal fun ReaderActionPill(
       }
     }
 
-    Spacer(Modifier.width(8.dp))
+    Spacer(Modifier.width(4.dp))
 
     val centerLabel =
       when (mode) {
@@ -386,7 +386,7 @@ internal fun ReaderActionPill(
     ) {
       Row(verticalAlignment = Alignment.CenterVertically) {
         if (onTranslateClick != null) {
-          Spacer(Modifier.width(8.dp))
+          Spacer(Modifier.width(4.dp))
           PillIconButton(
             label =
               stringResource(
@@ -408,7 +408,7 @@ internal fun ReaderActionPill(
           )
         }
         if (onBookmarkClick != null) {
-          if (onTranslateClick == null) Spacer(Modifier.width(8.dp))
+          if (onTranslateClick == null) Spacer(Modifier.width(4.dp))
           PillIconButton(
             label =
               stringResource(if (postBookmarked) Res.string.unBookmark else Res.string.bookmark),
@@ -428,7 +428,7 @@ internal fun ReaderActionPill(
             contentColor = { colorScheme.onSurfaceVariant },
           )
         }
-        Spacer(Modifier.width(8.dp))
+        Spacer(Modifier.width(4.dp))
         PillIconButton(
           label = stringResource(Res.string.readerSettings),
           icon = TwineIcons.Settings,
