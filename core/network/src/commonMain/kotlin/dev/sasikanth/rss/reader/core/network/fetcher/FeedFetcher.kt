@@ -21,6 +21,7 @@ import com.fleeksoft.ksoup.parseSource
 import dev.sasikanth.rss.reader.core.model.remote.FeedPayload
 import dev.sasikanth.rss.reader.core.model.remote.PostPayload
 import dev.sasikanth.rss.reader.core.network.FullArticleFetcher
+import dev.sasikanth.rss.reader.core.network.FullArticleUnavailableException
 import dev.sasikanth.rss.reader.core.network.parser.json.JsonFeedParser
 import dev.sasikanth.rss.reader.core.network.parser.xml.XmlFeedParser
 import dev.sasikanth.rss.reader.core.network.parser.xml.XmlFeedParser.Companion.ATOM_MEDIA_TYPE
@@ -238,17 +239,24 @@ class FeedFetcher(
     val postsWithFullContent =
       feedPayload.posts.flatMapMerge(concurrency = FULL_CONTENT_CONCURRENCY) { post ->
         flow {
-          val fullContent =
-            if (
-              post.link.isNotBlank() &&
-                UrlUtils.videoProviderName(post.link) == null &&
-                shouldFetchFullContent(post)
-            ) {
-              fullArticleFetcher.fetch(post.link).getOrNull()
+          val shouldFetch =
+            post.link.isNotBlank() &&
+              post.audioUrl.isNullOrBlank() &&
+              UrlUtils.videoProviderName(post.link) == null &&
+              shouldFetchFullContent(post)
+          val fetchResult =
+            if (shouldFetch) {
+              fullArticleFetcher.fetch(post.link)
             } else {
               null
             }
-          emit(post.copy(fullContent = fullContent))
+          emit(
+            post.copy(
+              fullContent = fetchResult?.getOrNull(),
+              fullContentUnavailable =
+                fetchResult?.exceptionOrNull() is FullArticleUnavailableException,
+            )
+          )
         }
       }
 
