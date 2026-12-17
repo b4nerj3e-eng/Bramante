@@ -29,6 +29,7 @@ import dev.sasikanth.rss.reader.core.network.freshrss.FreshRssSource
 import dev.sasikanth.rss.reader.core.network.parser.common.ArticleHtmlParser
 import dev.sasikanth.rss.reader.core.network.utils.UrlUtils
 import dev.sasikanth.rss.reader.data.refreshpolicy.RefreshPolicy
+import dev.sasikanth.rss.reader.data.repository.PostContentRepository
 import dev.sasikanth.rss.reader.data.repository.RssRepository
 import dev.sasikanth.rss.reader.data.repository.SettingsRepository
 import dev.sasikanth.rss.reader.data.sync.SyncCoordinator
@@ -41,12 +42,14 @@ import kotlin.time.Clock
 import kotlin.time.Duration.Companion.days
 import kotlin.time.Duration.Companion.hours
 import kotlin.time.Instant
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
@@ -62,10 +65,15 @@ class FreshRSSSyncCoordinator(
   private val refreshPolicy: RefreshPolicy,
   private val settingsRepository: SettingsRepository,
   private val fullArticleFetcher: FullArticleFetcher,
+  private val postContentRepository: PostContentRepository,
   private val widgetUpdater: WidgetUpdater,
 ) : SyncCoordinator {
   private companion object {
     private const val ARTICLE_PAGE_SIZE = 500
+    // Full articles are only downloaded for recent posts, and at most this many per sync, so a
+    // first sync with thousands of posts doesn't spend hours fetching web pages.
+    private const val MAX_FULL_CONTENT_PER_SYNC = 150
+    private val FULL_CONTENT_MAX_AGE = 7.days
     private const val LOCAL_POSTS_PAGE_SIZE = 1000
     private const val STATUS_BATCH_SIZE = 500
     private val AUDIO_FILE_EXTENSIONS = listOf(".mp3", ".m4a", ".ogg", ".aac", ".opus", ".wav")
@@ -500,6 +508,9 @@ class FreshRSSSyncCoordinator(
     var hasNewArticles = false
     var continuation: String? = null
     val downloadFullContent = settingsRepository.downloadFullContent.first()
+    val fullContentCutoff = Clock.System.now() - FULL_CONTENT_MAX_AGE
+    // (remoteId, link) of new posts whose full article is downloaded once they are saved.
+    val fullContentCandidates = mutableListOf<Pair<String, String>>()
     do {
       val articlesPayload =
         freshRssSource.articles(
@@ -552,12 +563,14 @@ class FreshRSSSyncCoordinator(
                 articleHtmlParser.parse(item.summary.content)
               }
             val isVideoPost = UrlUtils.youTubeVideoId(postLink) != null
-            val fullContent =
-              if (downloadFullContent && postLink.isNotBlank() && !isVideoPost) {
-                fullArticleFetcher.fetch(postLink).getOrNull()
-              } else {
-                null
-              }
+            if (
+              downloadFullContent &&
+                postLink.isNotBlank() &&
+                !isVideoPost &&
+                Instant.fromEpochSeconds(item.published) >= fullContentCutoff
+            ) {
+              fullContentCandidates.add(remoteId to postLink)
+            }
             val enclosureImage =
               item.enclosure
                 .firstOrNull {
@@ -580,7 +593,7 @@ class FreshRSSSyncCoordinator(
                 audioUrl = audioUrl,
                 date = item.published * 1000, // FreshRSS uses seconds, we use millis
                 commentsLink = null,
-                fullContent = fullContent,
+                fullContent = null,
                 isDateParsedCorrectly = true,
                 remoteId = remoteId,
                 authors = normalizePostAuthors(listOf(item.author?.decodeHTMLString())),
@@ -614,7 +627,31 @@ class FreshRSSSyncCoordinator(
       continuation = articlesPayload.continuation
     } while (continuation != null && articlesPayload.items.isNotEmpty())
 
+    downloadFullContent(fullContentCandidates)
+
     return hasNewArticles
+  }
+
+  /**
+   * Fetches full articles after the posts are saved, so new posts show up right away and a sync
+   * that is cut short (Android stops background work after about 10 minutes) keeps what it has
+   * already downloaded. Fetches run concurrently, limited by [FullArticleFetcher].
+   */
+  private suspend fun downloadFullContent(candidates: List<Pair<String, String>>) {
+    if (candidates.isEmpty()) return
+    // Posts are added oldest first, so the newest are at the end.
+    val newest = candidates.takeLast(MAX_FULL_CONTENT_PER_SYNC)
+    val postsByRemoteId =
+      rssRepository.postsByRemoteIds(newest.map { it.first }.toSet()).associateBy { it.remoteId }
+    coroutineScope {
+      newest.forEach { (remoteId, link) ->
+        val post = postsByRemoteId[remoteId] ?: return@forEach
+        launch {
+          val content = fullArticleFetcher.fetch(link).getOrNull() ?: return@launch
+          postContentRepository.updateFullArticleContent(post.id, content)
+        }
+      }
+    }
   }
 
   private suspend fun syncStatuses(isInitialSync: Boolean = false) {
