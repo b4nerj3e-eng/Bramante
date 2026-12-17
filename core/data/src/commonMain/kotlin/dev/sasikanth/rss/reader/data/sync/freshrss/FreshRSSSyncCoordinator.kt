@@ -25,6 +25,7 @@ import dev.sasikanth.rss.reader.core.model.remote.FeedPayload
 import dev.sasikanth.rss.reader.core.model.remote.PostPayload
 import dev.sasikanth.rss.reader.core.model.remote.freshrss.LinksPayload
 import dev.sasikanth.rss.reader.core.network.FullArticleFetcher
+import dev.sasikanth.rss.reader.core.network.FullArticleUnavailableException
 import dev.sasikanth.rss.reader.core.network.freshrss.FreshRssSource
 import dev.sasikanth.rss.reader.core.network.parser.common.ArticleHtmlParser
 import dev.sasikanth.rss.reader.core.network.utils.UrlUtils
@@ -565,15 +566,6 @@ class FreshRSSSyncCoordinator(
               withContext(dispatchersProvider.default) {
                 articleHtmlParser.parse(item.summary.content)
               }
-            val isVideoPost = UrlUtils.youTubeVideoId(postLink) != null
-            if (
-              downloadFullContent &&
-                postLink.isNotBlank() &&
-                !isVideoPost &&
-                Instant.fromEpochSeconds(item.published) >= fullContentCutoff
-            ) {
-              fullContentCandidates.add(remoteId to postLink)
-            }
             val enclosureImage =
               item.enclosure
                 .firstOrNull {
@@ -583,6 +575,16 @@ class FreshRSSSyncCoordinator(
             val audioUrl =
               item.enclosure.firstOrNull { it.href.isNotBlank() && isAudioEnclosure(it) }?.href
                 ?: htmlContent?.audioUrl
+            val isVideoPost = UrlUtils.videoProviderName(postLink) != null
+            if (
+              downloadFullContent &&
+                postLink.isNotBlank() &&
+                audioUrl.isNullOrBlank() &&
+                !isVideoPost &&
+                Instant.fromEpochSeconds(item.published) >= fullContentCutoff
+            ) {
+              fullContentCandidates.add(remoteId to postLink)
+            }
             val postPayload =
               PostPayload(
                 title = item.title,
@@ -650,8 +652,17 @@ class FreshRSSSyncCoordinator(
       newest.forEach { (remoteId, link) ->
         val post = postsByRemoteId[remoteId] ?: return@forEach
         launch {
-          val content = fullArticleFetcher.fetch(link).getOrNull() ?: return@launch
-          postContentRepository.updateFullArticleContent(post.id, content)
+          val result = fullArticleFetcher.fetch(link)
+          val content = result.getOrNull()
+          if (content != null) {
+            postContentRepository.updateFullArticleContent(post.id, content)
+          } else if (result.exceptionOrNull() is FullArticleUnavailableException) {
+            postContentRepository.markFullArticleUnavailable(
+              postId = post.id,
+              feedContent = null,
+              createdAt = post.createdAt,
+            )
+          }
         }
       }
     }
