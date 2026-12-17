@@ -1,10 +1,8 @@
 name: CI
 
+# Solo a mano, para ahorrar minutos de Actions: la compilación de la APK ya
+# comprueba que el código compila, y el formato se revisa antes de subir.
 on:
-  push:
-    branches: [ main ]
-  pull_request:
-    branches: [ main ]
   workflow_dispatch:
 
 concurrency:

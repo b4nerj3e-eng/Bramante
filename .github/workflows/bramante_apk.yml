@@ -3,11 +3,16 @@ name: Bramante APK
 # Compila la APK de Bramante (variante FOSS, sin facturación ni Bugsnag)
 # y la deja como artefacto descargable de la ejecución. En cada push a main
 # la publica además como Release de GitHub.
+#
+# Para ahorrar minutos de Actions, en un PR solo se compila si tiene la
+# etiqueta "apk" (al ponerla y en cada push mientras la tenga). También se
+# puede lanzar a mano desde la pestaña Actions ("Run workflow").
 
 on:
   push:
     branches: [ main ]
   pull_request:
+    types: [ opened, synchronize, reopened, labeled ]
   workflow_dispatch:
 
 concurrency:
@@ -16,6 +21,7 @@ concurrency:
 
 jobs:
   build-apk:
+    if: github.event_name != 'pull_request' || contains(github.event.pull_request.labels.*.name, 'apk')
     runs-on: ubuntu-latest
     permissions:
       contents: write
