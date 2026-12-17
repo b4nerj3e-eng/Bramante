@@ -2143,9 +2143,9 @@ private fun readerActionsPanelBottomInset(): Dp =
     WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding().coerceAtLeast(16.dp)
   }
 
-private const val READER_PAGER_SNAP_THRESHOLD = 0.3f
+private const val READER_PAGER_SNAP_THRESHOLD = 0.4f
 private const val READER_PAGER_HAPTIC_THRESHOLD = 0.2f
-private const val READER_PAGER_FLING_VELOCITY_FACTOR = 0.5f
+private const val READER_PAGER_FLING_VELOCITY_FACTOR = 0.35f
 
 /**
  * Requires a longer horizontal drag before the reader pager takes over a gesture, so vertical
@@ -2154,5 +2154,5 @@ private const val READER_PAGER_FLING_VELOCITY_FACTOR = 0.5f
 private class ReaderPagerViewConfiguration(private val base: ViewConfiguration) :
   ViewConfiguration by base {
   override val touchSlop: Float
-    get() = base.touchSlop * 2.5f
+    get() = base.touchSlop * 4f
 }

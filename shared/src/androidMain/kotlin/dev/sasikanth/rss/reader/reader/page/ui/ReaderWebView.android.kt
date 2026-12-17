@@ -20,8 +20,10 @@ package dev.sasikanth.rss.reader.reader.page.ui
 import android.annotation.SuppressLint
 import android.view.GestureDetector
 import android.view.MotionEvent
+import android.view.ViewConfiguration
 import android.view.ViewGroup
 import android.webkit.CookieManager
+import android.webkit.JavascriptInterface
 import android.webkit.WebResourceRequest
 import android.webkit.WebView
 import android.webkit.WebViewClient
@@ -36,8 +38,11 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.viewinterop.AndroidView
+import dev.sasikanth.rss.reader.reader.ui.ImageClickEvent
+import dev.sasikanth.rss.reader.reader.ui.LocalOnImageClick
 import dev.sasikanth.rss.reader.reader.ui.LocalReaderScrollReporter
 import dev.sasikanth.rss.reader.utils.FullscreenWebChromeClient
+import kotlin.math.abs
 
 internal actual val isReaderWebViewSupported: Boolean = true
 
@@ -52,6 +57,8 @@ internal actual fun ReaderWebView(
   val currentOnDoubleTap by rememberUpdatedState(onDoubleTap)
   val hapticFeedback = LocalHapticFeedback.current
   val currentScrollReporter by rememberUpdatedState(LocalReaderScrollReporter.current)
+  val currentOnMediaLongPress by rememberUpdatedState(LocalOnMediaLongPress.current)
+  val currentOnImageClick by rememberUpdatedState(LocalOnImageClick.current)
   var webViewRef by remember { mutableStateOf<WebView?>(null) }
 
   LaunchedEffect(webViewRef, active) {
@@ -99,10 +106,12 @@ internal actual fun ReaderWebView(
 
             override fun onPageCommitVisible(view: WebView, url: String?) {
               view.evaluateJavascript(MEDIA_POLICY_SCRIPT, null)
+              view.evaluateJavascript(IMAGE_TAP_SCRIPT, null)
             }
 
             override fun onPageFinished(view: WebView, url: String?) {
               view.evaluateJavascript(MEDIA_POLICY_SCRIPT, null)
+              view.evaluateJavascript(IMAGE_TAP_SCRIPT, null)
             }
           }
 
@@ -117,11 +126,79 @@ internal actual fun ReaderWebView(
               }
             },
           )
+        // A tap on an image opens it in the app's image viewer (full width, pinch to zoom)
+        // instead of the site's own lightbox.
+        addJavascriptInterface(
+          object {
+            @JavascriptInterface
+            fun openImage(url: String) {
+              if (!url.startsWith("http://") && !url.startsWith("https://")) return
+              post { currentOnImageClick(ImageClickEvent(imageUrl = url)) }
+            }
+          },
+          IMAGE_TAP_INTERFACE,
+        )
+
+        // Long press on an image or a video opens the same menu as in the RSS view (save, share,
+        // copy link). Images are found by the WebView itself; videos are looked up in the page.
+        val verticalLockSlop = ViewConfiguration.get(context).scaledTouchSlop.toFloat()
+        var lastTouchX = 0f
+        var lastTouchY = 0f
+        setOnLongClickListener { view ->
+          val onMediaLongPress = currentOnMediaLongPress ?: return@setOnLongClickListener false
+          val webView = view as WebView
+          val hit = webView.hitTestResult
+          val imageUrl =
+            hit.extra?.takeIf {
+              (hit.type == WebView.HitTestResult.IMAGE_TYPE ||
+                hit.type == WebView.HitTestResult.SRC_IMAGE_ANCHOR_TYPE) &&
+                (it.startsWith("http://") || it.startsWith("https://"))
+            }
+          if (imageUrl != null) {
+            onMediaLongPress(ReaderMedia.Image(imageUrl))
+            return@setOnLongClickListener true
+          }
+          val density = webView.resources.displayMetrics.density
+          val x = lastTouchX / density
+          val y = lastTouchY / density
+          webView.evaluateJavascript(videoAtPointScript(x, y)) { result ->
+            val videoUrl = result?.trim('"')?.takeIf { it.startsWith("http") }
+            if (videoUrl != null) onMediaLongPress(ReaderMedia.Video(videoUrl))
+          }
+          false
+        }
         setOnScrollChangeListener { _, _, scrollY, _, oldScrollY ->
           currentScrollReporter((scrollY - oldScrollY).toFloat())
         }
-        setOnTouchListener { _, event ->
+        setOnTouchListener { view, event ->
           gestureDetector.onTouchEvent(event)
+          // While pinching, or while the page is zoomed in, keep the gesture in the page so the
+          // pager doesn't slide towards the previous or next article.
+          if (event.pointerCount >= 2 || (view as WebView).canZoomOut()) {
+            view.parent?.requestDisallowInterceptTouchEvent(true)
+          }
+          if (event.actionMasked == MotionEvent.ACTION_DOWN) {
+            lastTouchX = event.x
+            lastTouchY = event.y
+          }
+          // Once the finger has clearly moved up or down, the gesture is a scroll of the page:
+          // keep it here so a slight sideways drift doesn't switch article.
+          if (event.actionMasked == MotionEvent.ACTION_MOVE) {
+            val dx = abs(event.x - lastTouchX)
+            val dy = abs(event.y - lastTouchY)
+            if (dy > verticalLockSlop && dy > dx) {
+              view.parent?.requestDisallowInterceptTouchEvent(true)
+            }
+          }
+          // Tell the page about the touch from here as well: some sites stop touch events before
+          // they reach the media script, which would then take the user's tap on play for
+          // autoplay and pause the video.
+          if (
+            event.actionMasked == MotionEvent.ACTION_DOWN ||
+              event.actionMasked == MotionEvent.ACTION_UP
+          ) {
+            (view as WebView).evaluateJavascript(NATIVE_TOUCH_SCRIPT, null)
+          }
           false
         }
 
@@ -138,6 +215,55 @@ internal actual fun ReaderWebView(
   )
 }
 
+private fun videoAtPointScript(x: Float, y: Float): String =
+  """
+  (function() {
+    var el = document.elementFromPoint($x, $y);
+    var v = null;
+    for (var n = el; n && !v; n = n.parentElement) {
+      if (n instanceof HTMLVideoElement) v = n;
+      else if (n.querySelector) v = n.querySelector('video');
+    }
+    if (!v) return '';
+    var src = v.currentSrc || v.src;
+    if (!src) { var s = v.querySelector('source[src]'); if (s) src = s.src; }
+    return src && /^https?:/.test(src) ? src : '';
+  })();
+  """
+    .trimIndent()
+
+private const val IMAGE_TAP_INTERFACE = "BramanteImages"
+
+// Taps on images go to the app's image viewer. An image inside a link only does when the link
+// points to an image (usually the full-size version, which is then opened) or to the image itself,
+// so links to other pages keep working. Tiny images such as icons are left alone.
+private val IMAGE_TAP_SCRIPT =
+  """
+  (function() {
+    if (window.__bramanteImages || !window.$IMAGE_TAP_INTERFACE) return;
+    window.__bramanteImages = true;
+    var IMAGE_URL = /\.(jpe?g|png|gif|webp|avif|bmp)(\?|#|$)/i;
+    window.addEventListener('click', function(e) {
+      var img = e.target;
+      if (!(img instanceof HTMLImageElement)) return;
+      if (img.naturalWidth && img.naturalWidth < 64) return;
+      var url = img.currentSrc || img.src;
+      var link = img.closest('a[href]');
+      if (link) {
+        if (IMAGE_URL.test(link.href)) url = link.href;
+        else if (link.href !== url) return;
+      }
+      if (!/^https?:/.test(url)) return;
+      e.preventDefault();
+      e.stopImmediatePropagation();
+      $IMAGE_TAP_INTERFACE.openImage(url);
+    }, true);
+  })();
+  """
+    .trimIndent()
+
+private const val NATIVE_TOUCH_SCRIPT = "window.__bramanteNativeTouch = Date.now();"
+
 private const val PAUSE_MEDIA_SCRIPT =
   "document.querySelectorAll('video,audio').forEach(function(m){try{m.pause();}catch(e){}});"
 
@@ -151,14 +277,17 @@ private val MEDIA_POLICY_SCRIPT =
     window.__bramanteMedia = true;
     var lastTouch = 0;
     function touched() { lastTouch = Date.now(); }
-    ['pointerdown', 'touchstart', 'click'].forEach(function(t) {
-      document.addEventListener(t, touched, true);
+    ['pointerdown', 'touchstart', 'touchend', 'click'].forEach(function(t) {
+      window.addEventListener(t, touched, true);
     });
+    function sinceTouch() {
+      return Date.now() - Math.max(lastTouch, window.__bramanteNativeTouch || 0);
+    }
     function isGifLike(v) { return v.loop && !v.controls && v.muted; }
     document.addEventListener('play', function(e) {
       var v = e.target;
       if (!(v instanceof HTMLMediaElement)) return;
-      if (Date.now() - lastTouch > 2000) {
+      if (sinceTouch() > 2000) {
         if (!(v instanceof HTMLVideoElement && isGifLike(v))) v.pause();
         return;
       }
