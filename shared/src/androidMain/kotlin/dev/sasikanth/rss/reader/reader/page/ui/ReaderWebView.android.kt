@@ -169,6 +169,11 @@ internal actual fun ReaderWebView(
         }
         setOnTouchListener { view, event ->
           gestureDetector.onTouchEvent(event)
+          // While pinching, or while the page is zoomed in, keep the gesture in the page so the
+          // pager doesn't slide towards the previous or next article.
+          if (event.pointerCount >= 2 || (view as WebView).canZoomOut()) {
+            view.parent?.requestDisallowInterceptTouchEvent(true)
+          }
           if (event.actionMasked == MotionEvent.ACTION_DOWN) {
             lastTouchX = event.x
             lastTouchY = event.y
