@@ -22,6 +22,7 @@ import android.view.GestureDetector
 import android.view.MotionEvent
 import android.view.ViewGroup
 import android.webkit.CookieManager
+import android.webkit.JavascriptInterface
 import android.webkit.WebResourceRequest
 import android.webkit.WebView
 import android.webkit.WebViewClient
@@ -36,6 +37,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.viewinterop.AndroidView
+import dev.sasikanth.rss.reader.reader.ui.ImageClickEvent
+import dev.sasikanth.rss.reader.reader.ui.LocalOnImageClick
 import dev.sasikanth.rss.reader.reader.ui.LocalReaderScrollReporter
 import dev.sasikanth.rss.reader.utils.FullscreenWebChromeClient
 
@@ -53,6 +56,7 @@ internal actual fun ReaderWebView(
   val hapticFeedback = LocalHapticFeedback.current
   val currentScrollReporter by rememberUpdatedState(LocalReaderScrollReporter.current)
   val currentOnMediaLongPress by rememberUpdatedState(LocalOnMediaLongPress.current)
+  val currentOnImageClick by rememberUpdatedState(LocalOnImageClick.current)
   var webViewRef by remember { mutableStateOf<WebView?>(null) }
 
   LaunchedEffect(webViewRef, active) {
@@ -100,10 +104,12 @@ internal actual fun ReaderWebView(
 
             override fun onPageCommitVisible(view: WebView, url: String?) {
               view.evaluateJavascript(MEDIA_POLICY_SCRIPT, null)
+              view.evaluateJavascript(IMAGE_TAP_SCRIPT, null)
             }
 
             override fun onPageFinished(view: WebView, url: String?) {
               view.evaluateJavascript(MEDIA_POLICY_SCRIPT, null)
+              view.evaluateJavascript(IMAGE_TAP_SCRIPT, null)
             }
           }
 
@@ -118,6 +124,19 @@ internal actual fun ReaderWebView(
               }
             },
           )
+        // A tap on an image opens it in the app's image viewer (full width, pinch to zoom)
+        // instead of the site's own lightbox.
+        addJavascriptInterface(
+          object {
+            @JavascriptInterface
+            fun openImage(url: String) {
+              if (!url.startsWith("http://") && !url.startsWith("https://")) return
+              post { currentOnImageClick(ImageClickEvent(imageUrl = url)) }
+            }
+          },
+          IMAGE_TAP_INTERFACE,
+        )
+
         // Long press on an image or a video opens the same menu as in the RSS view (save, share,
         // copy link). Images are found by the WebView itself; videos are looked up in the page.
         var lastTouchX = 0f
@@ -192,6 +211,36 @@ private fun videoAtPointScript(x: Float, y: Float): String =
     var src = v.currentSrc || v.src;
     if (!src) { var s = v.querySelector('source[src]'); if (s) src = s.src; }
     return src && /^https?:/.test(src) ? src : '';
+  })();
+  """
+    .trimIndent()
+
+private const val IMAGE_TAP_INTERFACE = "BramanteImages"
+
+// Taps on images go to the app's image viewer. An image inside a link only does when the link
+// points to an image (usually the full-size version, which is then opened) or to the image itself,
+// so links to other pages keep working. Tiny images such as icons are left alone.
+private val IMAGE_TAP_SCRIPT =
+  """
+  (function() {
+    if (window.__bramanteImages || !window.$IMAGE_TAP_INTERFACE) return;
+    window.__bramanteImages = true;
+    var IMAGE_URL = /\.(jpe?g|png|gif|webp|avif|bmp)(\?|#|$)/i;
+    window.addEventListener('click', function(e) {
+      var img = e.target;
+      if (!(img instanceof HTMLImageElement)) return;
+      if (img.naturalWidth && img.naturalWidth < 64) return;
+      var url = img.currentSrc || img.src;
+      var link = img.closest('a[href]');
+      if (link) {
+        if (IMAGE_URL.test(link.href)) url = link.href;
+        else if (link.href !== url) return;
+      }
+      if (!/^https?:/.test(url)) return;
+      e.preventDefault();
+      e.stopImmediatePropagation();
+      $IMAGE_TAP_INTERFACE.openImage(url);
+    }, true);
   })();
   """
     .trimIndent()
