@@ -720,8 +720,6 @@
   <string name="settingsListDaySeparatorsTitle">Agrupar por día</string>
   <string name="settingsListDaySeparatorsSubtitle">Muestra encabezados como Hoy o Ayer entre los artículos</string>
   <string name="settingsInlineVideosTitle">Reproducir vídeos en el artículo</string>
-  <string name="settingsPinchToZoomTitle">Pellizcar para ampliar</string>
-  <string name="settingsPinchToZoomSubtitle">En la vista RSS cambia el tamaño del texto; en la vista web amplía la página aunque la web no lo permita</string>
   <string name="settingsInlineVideosSubtitle">Reproduce los vídeos de YouTube dentro del artículo en lugar de abrir otra app</string>
   <string name="mediaMenuShareImage">Compartir imagen</string>
   <string name="mediaMenuShareLink">Compartir enlace</string>

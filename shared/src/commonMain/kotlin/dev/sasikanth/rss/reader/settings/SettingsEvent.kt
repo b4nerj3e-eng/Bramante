@@ -85,8 +85,6 @@ sealed interface SettingsEvent {
 
   data class ToggleInlineVideos(val value: Boolean) : SettingsEvent
 
-  data class TogglePinchToZoom(val value: Boolean) : SettingsEvent
-
   data class ToggleListImageBelowTitle(val value: Boolean) : SettingsEvent
 
   data class ToggleListItemDividers(val value: Boolean) : SettingsEvent

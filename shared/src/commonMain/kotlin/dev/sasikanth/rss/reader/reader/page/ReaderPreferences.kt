@@ -25,7 +25,6 @@ data class ReaderPreferences(
   val doubleTapWebView: Boolean = true,
   val fullWidthImages: Boolean = true,
   val inlineVideos: Boolean = true,
-  val pinchToZoom: Boolean = true,
 )
 
 internal val LocalReaderPreferences = staticCompositionLocalOf { ReaderPreferences() }

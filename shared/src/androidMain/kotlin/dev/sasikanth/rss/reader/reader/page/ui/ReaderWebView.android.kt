@@ -36,7 +36,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.viewinterop.AndroidView
-import dev.sasikanth.rss.reader.reader.page.LocalReaderPreferences
 import dev.sasikanth.rss.reader.reader.ui.LocalReaderScrollReporter
 import dev.sasikanth.rss.reader.utils.FullscreenWebChromeClient
 
@@ -54,8 +53,6 @@ internal actual fun ReaderWebView(
   val hapticFeedback = LocalHapticFeedback.current
   val currentScrollReporter by rememberUpdatedState(LocalReaderScrollReporter.current)
   val currentOnMediaLongPress by rememberUpdatedState(LocalOnMediaLongPress.current)
-  val pinchToZoom = LocalReaderPreferences.current.pinchToZoom
-  val currentPinchToZoom by rememberUpdatedState(pinchToZoom)
   var webViewRef by remember { mutableStateOf<WebView?>(null) }
 
   LaunchedEffect(webViewRef, active) {
@@ -103,12 +100,10 @@ internal actual fun ReaderWebView(
 
             override fun onPageCommitVisible(view: WebView, url: String?) {
               view.evaluateJavascript(MEDIA_POLICY_SCRIPT, null)
-              if (currentPinchToZoom) view.evaluateJavascript(ALLOW_ZOOM_SCRIPT, null)
             }
 
             override fun onPageFinished(view: WebView, url: String?) {
               view.evaluateJavascript(MEDIA_POLICY_SCRIPT, null)
-              if (currentPinchToZoom) view.evaluateJavascript(ALLOW_ZOOM_SCRIPT, null)
             }
           }
 
@@ -197,23 +192,6 @@ private fun videoAtPointScript(x: Float, y: Float): String =
     var src = v.currentSrc || v.src;
     if (!src) { var s = v.querySelector('source[src]'); if (s) src = s.src; }
     return src && /^https?:/.test(src) ? src : '';
-  })();
-  """
-    .trimIndent()
-
-// Lets the user pinch to zoom on sites whose viewport forbids it.
-private val ALLOW_ZOOM_SCRIPT =
-  """
-  (function() {
-    var content = 'width=device-width, initial-scale=1, minimum-scale=0.5, maximum-scale=10, user-scalable=yes';
-    var metas = document.querySelectorAll('meta[name=viewport]');
-    if (metas.length === 0) {
-      var m = document.createElement('meta');
-      m.name = 'viewport';
-      (document.head || document.documentElement).appendChild(m);
-      metas = [m];
-    }
-    for (var i = 0; i < metas.length; i++) metas[i].setAttribute('content', content);
   })();
   """
     .trimIndent()

@@ -250,14 +250,12 @@ class SettingsViewModel(
         settingsRepository.doubleTapWebView,
         settingsRepository.fullWidthImages,
         settingsRepository.inlineVideos,
-        settingsRepository.pinchToZoom,
-      ) { doubleTapWebView, fullWidthImages, inlineVideos, pinchToZoom ->
+      ) { doubleTapWebView, fullWidthImages, inlineVideos ->
         _state.update {
           it.copy(
             doubleTapWebView = doubleTapWebView,
             fullWidthImages = fullWidthImages,
             inlineVideos = inlineVideos,
-            pinchToZoom = pinchToZoom,
           )
         }
       }
@@ -358,8 +356,6 @@ class SettingsViewModel(
         viewModelScope.launch { settingsRepository.toggleFullWidthImages(event.value) }
       is SettingsEvent.ToggleInlineVideos ->
         viewModelScope.launch { settingsRepository.toggleInlineVideos(event.value) }
-      is SettingsEvent.TogglePinchToZoom ->
-        viewModelScope.launch { settingsRepository.togglePinchToZoom(event.value) }
       is SettingsEvent.ToggleListImageBelowTitle ->
         viewModelScope.launch { settingsRepository.toggleListImageBelowTitle(event.value) }
       is SettingsEvent.ToggleListItemDividers ->

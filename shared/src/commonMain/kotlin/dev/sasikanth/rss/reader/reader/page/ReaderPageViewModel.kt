@@ -209,7 +209,6 @@ class ReaderPageViewModel(
         settingsRepository.doubleTapWebView,
         settingsRepository.fullWidthImages,
         settingsRepository.inlineVideos,
-        settingsRepository.pinchToZoom,
         ::ReaderPreferences,
       )
       .stateIn(viewModelScope, SharingStarted.Eagerly, ReaderPreferences())

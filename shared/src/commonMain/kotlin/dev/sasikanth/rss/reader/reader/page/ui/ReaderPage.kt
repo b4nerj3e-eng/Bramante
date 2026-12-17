@@ -229,11 +229,7 @@ internal fun ReaderPage(
         }
         ReaderContentType.Article -> {
           ArticleReaderPage(
-            modifier =
-              Modifier.fillMaxSize()
-                .pinchToScaleText(
-                  LocalReaderFontScaleController.current.takeIf { readerPreferences.pinchToZoom }
-                ),
+            modifier = Modifier.fillMaxSize(),
             readerPost =
               if (displayTitle == readerPost.title) readerPost
               else readerPost.copy(title = displayTitle),
