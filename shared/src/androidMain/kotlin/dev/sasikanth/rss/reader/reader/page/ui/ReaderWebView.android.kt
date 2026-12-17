@@ -20,6 +20,7 @@ package dev.sasikanth.rss.reader.reader.page.ui
 import android.annotation.SuppressLint
 import android.view.GestureDetector
 import android.view.MotionEvent
+import android.view.ViewConfiguration
 import android.view.ViewGroup
 import android.webkit.CookieManager
 import android.webkit.JavascriptInterface
@@ -41,6 +42,7 @@ import dev.sasikanth.rss.reader.reader.ui.ImageClickEvent
 import dev.sasikanth.rss.reader.reader.ui.LocalOnImageClick
 import dev.sasikanth.rss.reader.reader.ui.LocalReaderScrollReporter
 import dev.sasikanth.rss.reader.utils.FullscreenWebChromeClient
+import kotlin.math.abs
 
 internal actual val isReaderWebViewSupported: Boolean = true
 
@@ -139,6 +141,7 @@ internal actual fun ReaderWebView(
 
         // Long press on an image or a video opens the same menu as in the RSS view (save, share,
         // copy link). Images are found by the WebView itself; videos are looked up in the page.
+        val verticalLockSlop = ViewConfiguration.get(context).scaledTouchSlop.toFloat()
         var lastTouchX = 0f
         var lastTouchY = 0f
         setOnLongClickListener { view ->
@@ -177,6 +180,15 @@ internal actual fun ReaderWebView(
           if (event.actionMasked == MotionEvent.ACTION_DOWN) {
             lastTouchX = event.x
             lastTouchY = event.y
+          }
+          // Once the finger has clearly moved up or down, the gesture is a scroll of the page:
+          // keep it here so a slight sideways drift doesn't switch article.
+          if (event.actionMasked == MotionEvent.ACTION_MOVE) {
+            val dx = abs(event.x - lastTouchX)
+            val dy = abs(event.y - lastTouchY)
+            if (dy > verticalLockSlop && dy > dx) {
+              view.parent?.requestDisallowInterceptTouchEvent(true)
+            }
           }
           // Tell the page about the touch from here as well: some sites stop touch events before
           // they reach the media script, which would then take the user's tap on play for
