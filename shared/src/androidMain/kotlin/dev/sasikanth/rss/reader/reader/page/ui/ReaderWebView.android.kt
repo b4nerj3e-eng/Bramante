@@ -18,6 +18,7 @@
 package dev.sasikanth.rss.reader.reader.page.ui
 
 import android.annotation.SuppressLint
+import android.os.SystemClock
 import android.view.GestureDetector
 import android.view.MotionEvent
 import android.view.ViewConfiguration
@@ -93,7 +94,19 @@ internal actual fun ReaderWebView(
         val cookieManager = CookieManager.getInstance()
         cookieManager.setAcceptCookie(true)
         cookieManager.setAcceptThirdPartyCookies(this, true)
-        webChromeClient = FullscreenWebChromeClient(context, allowPopups = true).also { tag = it }
+        // Time of the user's last touch on the page, and of the moment the current page first
+        // showed content. Used to tell what the user did from what the page does on its own.
+        var lastUserTouchAt = 0L
+        var pageVisibleAt = 0L
+        fun touchedRecently() =
+          SystemClock.uptimeMillis() - lastUserTouchAt < USER_ACTION_WINDOW_MILLIS
+        webChromeClient =
+          FullscreenWebChromeClient(
+              context,
+              allowPopups = true,
+              allowJsDialogs = { touchedRecently() },
+            )
+            .also { tag = it }
         webViewClient =
           object : WebViewClient() {
             override fun shouldOverrideUrlLoading(
@@ -101,10 +114,36 @@ internal actual fun ReaderWebView(
               request: WebResourceRequest,
             ): Boolean {
               val scheme = request.url.scheme
-              return scheme != "http" && scheme != "https"
+              if (scheme != "http" && scheme != "https") return true
+              // Some sites (ad-block walls, "you have been redirected" scripts) send the page to
+              // another site a few seconds after it has loaded, without the user doing anything.
+              // Once the article is on screen, such jumps to a different site are ignored.
+              // Server redirects and redirects while the page is still loading are kept, so
+              // shortened and tracking links still lead to the article.
+              if (
+                request.isForMainFrame &&
+                  !request.isRedirect &&
+                  !request.hasGesture() &&
+                  !touchedRecently() &&
+                  pageVisibleAt != 0L &&
+                  SystemClock.uptimeMillis() - pageVisibleAt > SETTLED_PAGE_MILLIS &&
+                  !isSameSite(view.url, request.url.host)
+              ) {
+                return true
+              }
+              return false
+            }
+
+            override fun onPageStarted(
+              view: WebView,
+              url: String?,
+              favicon: android.graphics.Bitmap?,
+            ) {
+              pageVisibleAt = 0L
             }
 
             override fun onPageCommitVisible(view: WebView, url: String?) {
+              if (pageVisibleAt == 0L) pageVisibleAt = SystemClock.uptimeMillis()
               view.evaluateJavascript(MEDIA_POLICY_SCRIPT, null)
               view.evaluateJavascript(IMAGE_TAP_SCRIPT, null)
             }
@@ -177,6 +216,12 @@ internal actual fun ReaderWebView(
           if (event.pointerCount >= 2 || (view as WebView).canZoomOut()) {
             view.parent?.requestDisallowInterceptTouchEvent(true)
           }
+          if (
+            event.actionMasked == MotionEvent.ACTION_DOWN ||
+              event.actionMasked == MotionEvent.ACTION_UP
+          ) {
+            lastUserTouchAt = SystemClock.uptimeMillis()
+          }
           if (event.actionMasked == MotionEvent.ACTION_DOWN) {
             lastTouchX = event.x
             lastTouchY = event.y
@@ -213,6 +258,28 @@ internal actual fun ReaderWebView(
       webView.destroy()
     },
   )
+}
+
+// How long after a touch a navigation or a page dialog still counts as the user's doing.
+private const val USER_ACTION_WINDOW_MILLIS = 3_000L
+
+// How long the page has been on screen before it stops being allowed to send itself elsewhere.
+private const val SETTLED_PAGE_MILLIS = 1_500L
+
+/** Whether [host] belongs to the same site as [currentUrl] (e.g. m.example.com and example.com). */
+private fun isSameSite(currentUrl: String?, host: String?): Boolean {
+  val currentHost = currentUrl?.let { android.net.Uri.parse(it).host } ?: return true
+  if (host == null) return true
+  return siteOf(currentHost) == siteOf(host)
+}
+
+// Rough registrable domain: the last two labels, or three for country domains with a short second
+// level such as bbc.co.uk or abc.com.au.
+private fun siteOf(host: String): String {
+  val labels = host.lowercase().removePrefix("www.").split('.').filter { it.isNotEmpty() }
+  if (labels.size <= 2) return labels.joinToString(".")
+  val takeThree = labels.last().length == 2 && labels[labels.size - 2].length <= 3
+  return labels.takeLast(if (takeThree) 3 else 2).joinToString(".")
 }
 
 private fun videoAtPointScript(x: Float, y: Float): String =
