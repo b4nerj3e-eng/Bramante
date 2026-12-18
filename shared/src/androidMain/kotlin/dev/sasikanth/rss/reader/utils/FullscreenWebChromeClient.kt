@@ -28,6 +28,8 @@ import android.os.Message
 import android.view.View
 import android.view.ViewGroup
 import android.webkit.CookieManager
+import android.webkit.JsPromptResult
+import android.webkit.JsResult
 import android.webkit.WebChromeClient
 import android.webkit.WebView
 import android.webkit.WebViewClient
@@ -46,10 +48,15 @@ import androidx.core.view.WindowInsetsControllerCompat
  * With [allowPopups], windows a page opens after a tap (such as the Disqus sign-in window) open in
  * a full-screen dialog instead of being dropped, and close again when the page closes them or the
  * user presses back.
+ *
+ * Page dialogs (alert, confirm, prompt, "leave this page?") are only shown while [allowJsDialogs]
+ * returns true; otherwise they are dismissed silently, so ad-block walls and similar scripts can't
+ * interrupt reading.
  */
 internal class FullscreenWebChromeClient(
   context: Context,
   private val allowPopups: Boolean = false,
+  private val allowJsDialogs: () -> Boolean = { true },
 ) : WebChromeClient() {
 
   private val activity: Activity? = context.findActivity()
@@ -121,6 +128,38 @@ internal class FullscreenWebChromeClient(
     container = null
     callback = null
     currentCallback?.onCustomViewHidden()
+  }
+
+  override fun onJsAlert(view: WebView, url: String?, message: String?, result: JsResult): Boolean =
+    dismissUnlessAllowed(result)
+
+  override fun onJsConfirm(
+    view: WebView,
+    url: String?,
+    message: String?,
+    result: JsResult,
+  ): Boolean = dismissUnlessAllowed(result)
+
+  override fun onJsPrompt(
+    view: WebView,
+    url: String?,
+    message: String?,
+    defaultValue: String?,
+    result: JsPromptResult,
+  ): Boolean = dismissUnlessAllowed(result)
+
+  override fun onJsBeforeUnload(
+    view: WebView,
+    url: String?,
+    message: String?,
+    result: JsResult,
+  ): Boolean = dismissUnlessAllowed(result)
+
+  /** Returns false to let the WebView show its own dialog, or cancels it and returns true. */
+  private fun dismissUnlessAllowed(result: JsResult): Boolean {
+    if (allowJsDialogs()) return false
+    result.cancel()
+    return true
   }
 
   @SuppressLint("SetJavaScriptEnabled")
