@@ -43,6 +43,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import dev.sasikanth.rss.reader.components.image.FailedImageUrlCache
 import dev.sasikanth.rss.reader.core.model.local.ResolvedPost
 import dev.sasikanth.rss.reader.core.model.local.ThemeVariant
 import dev.sasikanth.rss.reader.core.network.utils.UrlUtils
@@ -88,8 +89,12 @@ internal fun PostHeader(
     val title = remember(readerPost.title) { readerPost.title.decodeLeftoverHtmlEntities() }
     val description = readerPost.description
     val postImage = readerPost.imageUrl
+    var imageLoadFailed by
+      remember(postImage) {
+        mutableStateOf(!postImage.isNullOrBlank() && FailedImageUrlCache.hasFailed(postImage))
+      }
 
-    if (!postImage.isNullOrBlank()) {
+    if (!postImage.isNullOrBlank() && !imageLoadFailed) {
       val fullWidthImages = LocalReaderPreferences.current.fullWidthImages
       val onMediaLongPress = LocalOnMediaLongPress.current
       val unlockAspectRatio = fullWidthImages || UrlUtils.isUnconstrainedMedia(postImage)
@@ -146,6 +151,11 @@ internal fun PostHeader(
                 multiplier = 2f,
               )
             },
+          onSuccess = { FailedImageUrlCache.clearFailed(postImage) },
+          onError = { throwable ->
+            FailedImageUrlCache.markFailed(postImage, throwable)
+            imageLoadFailed = true
+          },
         )
       }
 

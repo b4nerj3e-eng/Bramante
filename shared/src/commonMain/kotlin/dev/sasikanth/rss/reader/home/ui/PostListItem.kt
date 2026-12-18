@@ -86,12 +86,14 @@ import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.window.core.layout.WindowSizeClass
 import coil3.compose.AsyncImage as CoilAsyncImage
+import coil3.compose.AsyncImagePainter
 import coil3.compose.LocalPlatformContext
 import coil3.request.ImageRequest
 import coil3.request.crossfade
 import coil3.size.Size
 import dev.sasikanth.rss.reader.app.LocalIsFloatingPane
 import dev.sasikanth.rss.reader.components.image.AsyncImage
+import dev.sasikanth.rss.reader.components.image.FailedImageUrlCache
 import dev.sasikanth.rss.reader.components.image.FeedIcon
 import dev.sasikanth.rss.reader.components.image.asyncImageMemoryCacheKey
 import dev.sasikanth.rss.reader.components.image.resolveCachedImageMemoryKey
@@ -255,6 +257,10 @@ internal fun ExpandedPostListItem(
   var contextMenuOffset by remember(item.id) { mutableStateOf<Offset?>(null) }
   val thumbnailUrl =
     remember(item.imageUrl, item.audioUrl, item.feedCoverArtUrl) { item.resolvePostListImageUrl() }
+  var imageLoadFailed by
+    remember(thumbnailUrl) {
+      mutableStateOf(thumbnailUrl != null && FailedImageUrlCache.hasFailed(thumbnailUrl))
+    }
   val displayTitle =
     remember(item.title, item.description) {
       item.title.ifBlank { item.description }.truncateForDisplay()
@@ -337,7 +343,7 @@ internal fun ExpandedPostListItem(
           .semantics { contentDescription = displayTitle }
           .padding(start = 16.dp, top = 16.dp, end = 16.dp, bottom = 8.dp)
     ) {
-      val showImage = !blockImages && thumbnailUrl != null
+      val showImage = !blockImages && thumbnailUrl != null && !imageLoadFailed
       val imageBelowTitle = LocalPostListStyle.current.imageBelowTitle
       val postImage: @Composable () -> Unit = {
         val url = thumbnailUrl!!
@@ -396,6 +402,16 @@ internal fun ExpandedPostListItem(
               },
             contentDescription = null,
             contentScale = ContentScale.Crop,
+            onState = { state ->
+              when (state) {
+                is AsyncImagePainter.State.Success -> FailedImageUrlCache.clearFailed(url)
+                is AsyncImagePainter.State.Error -> {
+                  FailedImageUrlCache.markFailed(url, state.result.throwable)
+                  imageLoadFailed = true
+                }
+                else -> Unit
+              }
+            },
           )
         }
       }
@@ -495,7 +511,11 @@ internal fun PostListItem(
   var contextMenuOffset by remember(item.id) { mutableStateOf<Offset?>(null) }
   val thumbnailUrl =
     remember(item.imageUrl, item.audioUrl, item.feedCoverArtUrl) { item.resolvePostListImageUrl() }
-  val showImage = thumbnailUrl != null && !blockImages
+  var imageLoadFailed by
+    remember(thumbnailUrl) {
+      mutableStateOf(thumbnailUrl != null && FailedImageUrlCache.hasFailed(thumbnailUrl))
+    }
+  val showImage = thumbnailUrl != null && !blockImages && !imageLoadFailed
   val displayTitle =
     remember(item.title, item.description) {
       item.title.ifBlank { item.description }.truncateForDisplay()
@@ -624,28 +644,32 @@ internal fun PostListItem(
           }
         }
 
-        if (!blockImages) {
-          thumbnailUrl?.let { url ->
-            val imageTransition =
-              rememberPostSharedImageTransition(
-                scope = sharedElementScope,
-                postId = item.id,
-                ownCornerRadius = 16.dp,
-                peerCornerRadius = item.readerHeroCornerRadius(),
-                registerAsSource = true,
-              )
-            Box(
-              modifier = Modifier.requiredSize(64.dp).then(imageTransition.modifier),
-              contentAlignment = Alignment.Center,
-            ) {
-              AsyncImage(
-                url = url,
-                modifier = Modifier.fillMaxSize().then(imageTransition.clipModifier),
-                contentDescription = null,
-                contentScale = ContentScale.Crop,
-                size = PostListImageSize,
-              )
-            }
+        if (showImage) {
+          val url = thumbnailUrl
+          val imageTransition =
+            rememberPostSharedImageTransition(
+              scope = sharedElementScope,
+              postId = item.id,
+              ownCornerRadius = 16.dp,
+              peerCornerRadius = item.readerHeroCornerRadius(),
+              registerAsSource = true,
+            )
+          Box(
+            modifier = Modifier.requiredSize(64.dp).then(imageTransition.modifier),
+            contentAlignment = Alignment.Center,
+          ) {
+            AsyncImage(
+              url = url,
+              modifier = Modifier.fillMaxSize().then(imageTransition.clipModifier),
+              contentDescription = null,
+              contentScale = ContentScale.Crop,
+              size = PostListImageSize,
+              onSuccess = { FailedImageUrlCache.clearFailed(url) },
+              onError = { throwable ->
+                FailedImageUrlCache.markFailed(url, throwable)
+                imageLoadFailed = true
+              },
+            )
           }
         }
       }
@@ -715,7 +739,11 @@ internal fun SimplePostListItem(
   var contextMenuOffset by remember(item.id) { mutableStateOf<Offset?>(null) }
   val thumbnailUrl =
     remember(item.imageUrl, item.audioUrl, item.feedCoverArtUrl) { item.resolvePostListImageUrl() }
-  val showImage = thumbnailUrl != null && !blockImages
+  var imageLoadFailed by
+    remember(thumbnailUrl) {
+      mutableStateOf(thumbnailUrl != null && FailedImageUrlCache.hasFailed(thumbnailUrl))
+    }
+  val showImage = thumbnailUrl != null && !blockImages && !imageLoadFailed
   val displayTitle =
     remember(item.title, item.description) {
       item.title.ifBlank { item.description }.truncateForDisplay()
@@ -809,28 +837,32 @@ internal fun SimplePostListItem(
           )
         }
 
-        if (!blockImages) {
-          thumbnailUrl?.let { url ->
-            val imageTransition =
-              rememberPostSharedImageTransition(
-                scope = sharedElementScope,
-                postId = item.id,
-                ownCornerRadius = 12.dp,
-                peerCornerRadius = item.readerHeroCornerRadius(),
-                registerAsSource = true,
-              )
-            Box(
-              modifier = Modifier.requiredSize(48.dp).then(imageTransition.modifier),
-              contentAlignment = Alignment.Center,
-            ) {
-              AsyncImage(
-                url = url,
-                modifier = Modifier.fillMaxSize().then(imageTransition.clipModifier),
-                contentDescription = null,
-                contentScale = ContentScale.Crop,
-                size = PostListImageSize,
-              )
-            }
+        if (showImage) {
+          val url = thumbnailUrl
+          val imageTransition =
+            rememberPostSharedImageTransition(
+              scope = sharedElementScope,
+              postId = item.id,
+              ownCornerRadius = 12.dp,
+              peerCornerRadius = item.readerHeroCornerRadius(),
+              registerAsSource = true,
+            )
+          Box(
+            modifier = Modifier.requiredSize(48.dp).then(imageTransition.modifier),
+            contentAlignment = Alignment.Center,
+          ) {
+            AsyncImage(
+              url = url,
+              modifier = Modifier.fillMaxSize().then(imageTransition.clipModifier),
+              contentDescription = null,
+              contentScale = ContentScale.Crop,
+              size = PostListImageSize,
+              onSuccess = { FailedImageUrlCache.clearFailed(url) },
+              onError = { throwable ->
+                FailedImageUrlCache.markFailed(url, throwable)
+                imageLoadFailed = true
+              },
+            )
           }
         }
       }
