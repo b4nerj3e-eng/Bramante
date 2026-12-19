@@ -173,7 +173,12 @@ class HomeViewModel(
       is HomeEvent.UndoMarkPostsAsRead -> undoMarkPostsAsRead(event.posts)
       is HomeEvent.MarkFeaturedPostsAsRead -> markFeaturedPostAsRead(event.postId)
       is HomeEvent.OnVisiblePostsChanged ->
-        onVisiblePostsChanged(event.visiblePosts, event.firstVisibleItemIndex)
+        onVisiblePostsChanged(
+          event.visiblePosts,
+          event.firstVisibleItemIndex,
+          event.isProgrammaticScroll,
+        )
+      is HomeEvent.SyncVisiblePosts -> scrollReadPostsBuffer.syncVisiblePosts(event.visiblePosts)
       is HomeEvent.ChangeHomeViewMode -> changeHomeViewMode(event.homeViewMode)
       is HomeEvent.UpdateVisibleItemIndex -> updateVisibleItemIndex(event.index, event.postId)
       HomeEvent.OnScreenStarted -> onScreenStarted()
@@ -228,8 +233,16 @@ class HomeViewModel(
     scrollReadPostsBuffer.flushAsync()
   }
 
-  private fun onVisiblePostsChanged(visiblePosts: Map<String, Int>, firstVisibleItemIndex: Int) {
-    scrollReadPostsBuffer.onVisiblePostsChanged(visiblePosts, firstVisibleItemIndex)
+  private fun onVisiblePostsChanged(
+    visiblePosts: Map<String, Int>,
+    firstVisibleItemIndex: Int,
+    isProgrammaticScroll: Boolean,
+  ) {
+    scrollReadPostsBuffer.onVisiblePostsChanged(
+      visiblePosts = visiblePosts,
+      firstVisibleItemIndex = firstVisibleItemIndex,
+      isProgrammaticScroll = isProgrammaticScroll,
+    )
   }
 
   private fun markPostsAsReadByIds(postIds: Set<String>) {
@@ -500,6 +513,7 @@ class HomeViewModel(
   private fun loadNewArticles() {
     viewModelScope.launch {
       scrollReadPostsBuffer.flush()
+      scrollReadPostsBuffer.syncVisiblePosts(emptyMap())
       rssRepository.clearUnreadSessionPosts()
       state.update { it.copy(unreadSinceLastSync = null) }
       refreshPolicy.updateLastRefreshedAt()
@@ -666,6 +680,7 @@ class HomeViewModel(
   private fun refreshContent() {
     viewModelScope.launch {
       scrollReadPostsBuffer.flush()
+      scrollReadPostsBuffer.syncVisiblePosts(emptyMap())
       rssRepository.clearUnreadSessionPosts()
       if (state.value.unreadSinceLastSync?.hasNewArticles == true) {
         state.update { it.copy(unreadSinceLastSync = null) }
@@ -732,7 +747,19 @@ internal class ScrollReadPostsBuffer(
     }
   }
 
-  fun onVisiblePostsChanged(visiblePosts: Map<String, Int>, firstVisibleItemIndex: Int) {
+  fun syncVisiblePosts(visiblePosts: Map<String, Int>) {
+    previousVisibleItems = visiblePosts
+  }
+
+  fun onVisiblePostsChanged(
+    visiblePosts: Map<String, Int>,
+    firstVisibleItemIndex: Int,
+    isProgrammaticScroll: Boolean = false,
+  ) {
+    if (isProgrammaticScroll) {
+      previousVisibleItems = visiblePosts
+      return
+    }
     val newlyHiddenIds = previousVisibleItems.keys - visiblePosts.keys
     if (newlyHiddenIds.isNotEmpty()) {
       val itemsHiddenFromTop =
