@@ -103,6 +103,7 @@ import dev.sasikanth.rss.reader.reader.page.ReaderPreferences
 import dev.sasikanth.rss.reader.reader.page.ReaderProcessingProgress
 import dev.sasikanth.rss.reader.reader.ui.ImageClickEvent
 import dev.sasikanth.rss.reader.reader.ui.LocalOnImageClick
+import dev.sasikanth.rss.reader.reader.ui.LocalReaderBarVisibility
 import dev.sasikanth.rss.reader.reader.ui.READER_BACKDROP_SCROLL_FADE_DISTANCE
 import dev.sasikanth.rss.reader.ui.AppTheme
 import dev.sasikanth.rss.reader.ui.LocalImageSharedElementScopeKey
@@ -219,12 +220,21 @@ internal fun ReaderPage(
     Box(modifier = modifier.clipToBounds()) {
       when (contentType) {
         ReaderContentType.Article if showWebView && isOnline -> {
+          // The web page ends above the reader's bar while the bar is shown, so cookie banners
+          // and other boxes fixed to the bottom of the page stay reachable. When the bar hides
+          // while scrolling, the page takes the whole height again.
+          val barVisibility = LocalReaderBarVisibility.current
+          val isBarVisible = barVisibility?.isVisible ?: true
           ReaderWebView(
             url = readerPost.link,
             onDoubleTap = pageViewModel::toggleWebView,
             active = pagerState.settledPage == page,
             modifier =
-              Modifier.fillMaxSize().padding(top = contentPaddingValues.calculateTopPadding()),
+              Modifier.fillMaxSize()
+                .padding(
+                  top = contentPaddingValues.calculateTopPadding(),
+                  bottom = if (isBarVisible) contentPaddingValues.calculateBottomPadding() else 0.dp,
+                ),
           )
         }
         ReaderContentType.Article -> {

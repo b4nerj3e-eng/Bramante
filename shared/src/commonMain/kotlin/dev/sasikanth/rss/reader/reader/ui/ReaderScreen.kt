@@ -1192,6 +1192,7 @@ internal fun ReaderScreen(
                       CompositionLocalProvider(
                         LocalViewConfiguration provides baseViewConfiguration,
                         LocalReaderScrollReporter provides barVisibility::onContentScroll,
+                        LocalReaderBarVisibility provides barVisibility,
                       ) {
                         val readerPost =
                           if (page in 0 until posts.itemCount) {

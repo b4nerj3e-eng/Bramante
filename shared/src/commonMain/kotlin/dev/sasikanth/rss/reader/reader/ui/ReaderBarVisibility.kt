@@ -73,6 +73,9 @@ internal class ReaderBarVisibility(private val thresholdPx: Float) {
 
 internal val LocalReaderScrollReporter = staticCompositionLocalOf<(Float) -> Unit> { {} }
 
+/** The reader's bar visibility, so pages can keep content that can't scroll out from under it. */
+internal val LocalReaderBarVisibility = staticCompositionLocalOf<ReaderBarVisibility?> { null }
+
 /** Scales down fling velocity so a quick flick needs more intent to change the article. */
 @OptIn(ExperimentalFoundationApi::class)
 internal class DampedFlingBehavior(
