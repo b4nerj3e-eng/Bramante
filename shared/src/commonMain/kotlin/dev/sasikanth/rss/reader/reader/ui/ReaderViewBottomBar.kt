@@ -440,6 +440,123 @@ internal fun ReaderActionPill(
   }
 }
 
+/** Width of the bar when it is docked against the left or right edge. */
+internal val ReaderSideBarWidth = BottomBarHeight
+
+/**
+ * The article actions laid out in a column, for when the bar is docked against a side of the
+ * screen: open website, full article, translate, bookmark, read status and settings.
+ */
+@Composable
+internal fun ReaderSideActionPill(
+  loadFullArticle: Boolean,
+  selectedAppColorScheme: AppColorScheme?,
+  openInBrowserClick: () -> Unit,
+  loadFullArticleClick: () -> Unit,
+  openReaderViewSettings: () -> Unit,
+  modifier: Modifier = Modifier,
+  postBookmarked: Boolean = false,
+  postRead: Boolean = true,
+  onBookmarkClick: (() -> Unit)? = null,
+  onToggleReadClick: (() -> Unit)? = null,
+  translation: ReaderTranslation = ReaderTranslation.Original,
+  onTranslateClick: (() -> Unit)? = null,
+) {
+  val colorScheme = selectedAppColorScheme ?: AppTheme.colorScheme
+  Column(
+    modifier = modifier.width(ReaderSideBarWidth).padding(vertical = 10.dp),
+    horizontalAlignment = Alignment.CenterHorizontally,
+  ) {
+    SideIconButton(
+      label = stringResource(Res.string.openWebsite),
+      icon = TwineIcons.OpenBrowser,
+      onClick = openInBrowserClick,
+      contentColor = { colorScheme.onSurfaceVariant },
+    )
+    SideIconButton(
+      label = stringResource(Res.string.cdLoadFullArticle),
+      icon = TwineIcons.ArticleShortcut,
+      onClick = loadFullArticleClick,
+      contentColor = {
+        if (loadFullArticle) colorScheme.onPrimaryContainer else colorScheme.onSurface
+      },
+      backgroundColor =
+        if (loadFullArticle) colorScheme.primaryContainer else colorScheme.surfaceContainerHighest,
+    )
+    if (onTranslateClick != null) {
+      SideIconButton(
+        label =
+          stringResource(
+            if (translation is ReaderTranslation.Translated) {
+              Res.string.readerShowOriginal
+            } else {
+              Res.string.readerTranslate
+            }
+          ),
+        icon = TranslateIcon,
+        onClick = onTranslateClick,
+        contentColor = {
+          when (translation) {
+            is ReaderTranslation.Translated -> colorScheme.primary
+            ReaderTranslation.Translating -> colorScheme.primary.copy(alpha = 0.5f)
+            ReaderTranslation.Original -> colorScheme.onSurfaceVariant
+          }
+        },
+      )
+    }
+    if (onBookmarkClick != null) {
+      SideIconButton(
+        label = stringResource(if (postBookmarked) Res.string.unBookmark else Res.string.bookmark),
+        icon = if (postBookmarked) TwineIcons.Bookmarked else TwineIcons.Bookmark,
+        onClick = onBookmarkClick,
+        contentColor = { if (postBookmarked) colorScheme.primary else colorScheme.onSurfaceVariant },
+      )
+    }
+    if (onToggleReadClick != null) {
+      SideIconButton(
+        label = stringResource(if (postRead) Res.string.markAsUnRead else Res.string.markAsRead),
+        icon = if (postRead) TwineIcons.VisibilityOff else TwineIcons.Visibility,
+        onClick = onToggleReadClick,
+        contentColor = { colorScheme.onSurfaceVariant },
+      )
+    }
+    SideIconButton(
+      label = stringResource(Res.string.readerSettings),
+      icon = TwineIcons.Settings,
+      onClick = openReaderViewSettings,
+      contentColor = { colorScheme.onSurfaceVariant },
+    )
+  }
+}
+
+@Composable
+private fun SideIconButton(
+  label: String,
+  icon: ImageVector,
+  onClick: () -> Unit,
+  contentColor: () -> Color,
+  backgroundColor: Color = Color.Transparent,
+) {
+  ActionTooltip(label = label) {
+    BottomBarIconButton(
+      modifier =
+        Modifier.padding(vertical = 4.dp)
+          .then(
+            if (backgroundColor != Color.Transparent) {
+              Modifier.background(backgroundColor, PillShape)
+            } else {
+              Modifier
+            }
+          ),
+      label = label,
+      icon = icon,
+      onClick = onClick,
+      contentColor = contentColor,
+      minWidth = { IconSlotWidth },
+    )
+  }
+}
+
 @Composable
 private fun PillIconButton(
   label: String,

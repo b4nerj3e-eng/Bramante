@@ -46,6 +46,7 @@ import dev.sasikanth.rss.reader.reader.ReaderScreenArgs.FromScreen.Bookmarks
 import dev.sasikanth.rss.reader.reader.ReaderScreenArgs.FromScreen.Home
 import dev.sasikanth.rss.reader.reader.ReaderScreenArgs.FromScreen.Search
 import dev.sasikanth.rss.reader.reader.ReaderScreenArgs.FromScreen.UnreadWidget
+import dev.sasikanth.rss.reader.reader.ui.ReaderBarPosition
 import dev.sasikanth.rss.reader.util.DispatchersProvider
 import kotlin.time.Duration.Companion.seconds
 import kotlinx.coroutines.CompletableDeferred
@@ -57,11 +58,14 @@ import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharedFlow
+import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.launchIn
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.onEach
+import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import me.tatarka.inject.annotations.Assisted
@@ -133,6 +137,16 @@ class ReaderViewModel(
 
   val playbackState: StateFlow<PlaybackState>
     get() = audioPlayer.playbackState
+
+  /** Where the action bar sits; the user moves it with a long press and a drag. */
+  val barPosition: StateFlow<ReaderBarPosition> =
+    settingsRepository.readerBarPosition
+      .map { ReaderBarPosition.fromKey(it) }
+      .stateIn(viewModelScope, SharingStarted.Eagerly, ReaderBarPosition.Bottom)
+
+  fun setBarPosition(position: ReaderBarPosition) {
+    viewModelScope.launch { settingsRepository.updateReaderBarPosition(position.key) }
+  }
 
   fun pauseAudio() {
     audioPlayer.pause()
