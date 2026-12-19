@@ -30,6 +30,8 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkOut
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.LocalIndication
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
@@ -85,6 +87,7 @@ import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawWithCache
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ColorProducer
 import androidx.compose.ui.graphics.drawOutline
@@ -1319,13 +1322,52 @@ internal fun ReaderScreen(
                     },
                   label = "readerBarHiddenFraction",
                 )
+              // The bar can be docked against a side (long press and drag it there). That only
+              // applies to articles with the bar collapsed; panels always open at the bottom.
+              val savedBarPosition by viewModel.barPosition.collectAsStateWithLifecycle()
+              val barPosition =
+                if (
+                  state.panelContent == ReaderPanelContent.Actions &&
+                    settledPageViewModel.contentType is ReaderContentType.Article
+                ) {
+                  savedBarPosition
+                } else {
+                  ReaderBarPosition.Bottom
+                }
+              val barDragOffset = remember { mutableStateOf(Offset.Zero) }
               ReaderSettledActionsPanel(
                 modifier =
-                  Modifier.align(Alignment.BottomCenter)
+                  Modifier.align(
+                      when (barPosition) {
+                        ReaderBarPosition.Bottom -> Alignment.BottomCenter
+                        ReaderBarPosition.Left -> Alignment.CenterStart
+                        ReaderBarPosition.Right -> Alignment.CenterEnd
+                      }
+                    )
                     .padding(start = startInset, end = endInset)
                     .graphicsLayer {
-                      translationY = barHiddenFraction.value * (size.height + 48.dp.toPx())
+                      val hidden = barHiddenFraction.value
+                      val drag = barDragOffset.value
+                      translationX =
+                        drag.x +
+                          when (barPosition) {
+                            ReaderBarPosition.Bottom -> 0f
+                            ReaderBarPosition.Left -> -hidden * (size.width + 48.dp.toPx())
+                            ReaderBarPosition.Right -> hidden * (size.width + 48.dp.toPx())
+                          }
+                      translationY =
+                        drag.y +
+                          if (barPosition == ReaderBarPosition.Bottom) {
+                            hidden * (size.height + 48.dp.toPx())
+                          } else {
+                            0f
+                          }
                     },
+                barPosition = barPosition,
+                dragModifier =
+                  Modifier.readerBarDrag(dragOffset = barDragOffset) { target ->
+                    viewModel.setBarPosition(target)
+                  },
                 sharedPillTransition =
                   rememberFloatingBottomBarSharedTransition(enabled = isReaderSharedChromeEnabled),
                 settledPost = settledPost,
@@ -1433,6 +1475,8 @@ private fun ReaderSettledActionsPanel(
   overriddenDarkColorScheme: AppColorScheme?,
   modifier: Modifier = Modifier,
   sharedPillTransition: FloatingBottomBarSharedTransition = FloatingBottomBarSharedTransition.None,
+  barPosition: ReaderBarPosition = ReaderBarPosition.Bottom,
+  dragModifier: Modifier = Modifier,
 ) {
   val showFullArticle by settledPageViewModel.showFullArticle.collectAsStateWithLifecycle()
   val resolvedCoverArtUrl by settledPageViewModel.resolvedCoverArtUrl.collectAsStateWithLifecycle()
@@ -1458,8 +1502,62 @@ private fun ReaderSettledActionsPanel(
     }
   }
 
+  val onBookmarkClick = {
+    viewModel.dispatch(
+      ReaderEvent.TogglePostBookmark(
+        postId = settledPost.id,
+        currentBookmarkStatus = settledPost.bookmarked,
+      )
+    )
+  }
+  val onToggleReadClick = {
+    viewModel.dispatch(
+      ReaderEvent.TogglePostReadStatus(
+        postId = settledPost.id,
+        currentReadStatus = settledPost.read,
+      )
+    )
+  }
+  val openInBrowserClick = { coroutineScope.launch { linkHandler.openLink(settledPost.link) } }
+  val openReaderViewSettings = {
+    viewModel.dispatch(ReaderEvent.ShowPanelContent(ReaderPanelContent.Customizations))
+  }
+
+  if (barPosition != ReaderBarPosition.Bottom) {
+    val surfaceColorScheme = AppTheme.colorScheme
+    Box(
+      modifier =
+        modifier
+          .padding(horizontal = 12.dp)
+          .floatingSurfaceDropShadow(shape = ReaderActionsPanelShape, isDarkTheme = isDarkTheme)
+          .clip(ReaderActionsPanelShape)
+          .background(surfaceColorScheme.bottomSheet)
+          .border(1.dp, surfaceColorScheme.bottomSheetBorder, ReaderActionsPanelShape)
+          .pointerInput(Unit) {}
+          .then(dragModifier)
+    ) {
+      ReaderActionsPanelTheme(overriddenColorScheme = overriddenDarkColorScheme) {
+        ReaderSideActionPill(
+          loadFullArticle = showFullArticle,
+          selectedAppColorScheme = overriddenDarkColorScheme,
+          openInBrowserClick = { openInBrowserClick() },
+          loadFullArticleClick = { settledPageViewModel.toggleFullArticle() },
+          openReaderViewSettings = openReaderViewSettings,
+          postBookmarked = settledPost.bookmarked,
+          postRead = settledPost.read,
+          onBookmarkClick = onBookmarkClick,
+          onToggleReadClick = onToggleReadClick,
+          translation = translation,
+          onTranslateClick = settledPageViewModel::toggleTranslation,
+        )
+      }
+    }
+    return
+  }
+
   ReaderActionsPanel(
     modifier = modifier,
+    dragModifier = dragModifier,
     sharedPillTransition = sharedPillTransition,
     settledPost = settledPost,
     contentType = settledPageViewModel.contentType,
@@ -1477,7 +1575,7 @@ private fun ReaderSettledActionsPanel(
     fontLineHeightFactor = fontLineHeightFactor,
     isSubscribed = isSubscribed,
     overriddenColorScheme = overriddenDarkColorScheme,
-    openInBrowserClick = { coroutineScope.launch { linkHandler.openLink(settledPost.link) } },
+    openInBrowserClick = { openInBrowserClick() },
     loadFullArticleClick = { settledPageViewModel.toggleFullArticle() },
     watchVideoClick = {
       val videoType = settledPageViewModel.contentType as? ReaderContentType.Video
@@ -1485,9 +1583,7 @@ private fun ReaderSettledActionsPanel(
         handleWatchVideo(videoType.videoUrl, false)
       }
     },
-    openReaderViewSettings = {
-      viewModel.dispatch(ReaderEvent.ShowPanelContent(ReaderPanelContent.Customizations))
-    },
+    openReaderViewSettings = openReaderViewSettings,
     openPlayer = { targetPostId ->
       viewModel.dispatch(ReaderEvent.ShowPanelContent(ReaderPanelContent.Player(targetPostId)))
     },
@@ -1521,14 +1617,7 @@ private fun ReaderSettledActionsPanel(
     onFontLineHeightFactorChange = { factor ->
       viewModel.dispatch(ReaderEvent.UpdateFontLineHeightFactor(factor))
     },
-    onBookmarkClick = {
-      viewModel.dispatch(
-        ReaderEvent.TogglePostBookmark(
-          postId = settledPost.id,
-          currentBookmarkStatus = settledPost.bookmarked,
-        )
-      )
-    },
+    onBookmarkClick = onBookmarkClick,
     translation = translation,
     onTranslateClick =
       if (settledPageViewModel.contentType is ReaderContentType.Article) {
@@ -1536,14 +1625,7 @@ private fun ReaderSettledActionsPanel(
       } else {
         null
       },
-    onToggleReadClick = {
-      viewModel.dispatch(
-        ReaderEvent.TogglePostReadStatus(
-          postId = settledPost.id,
-          currentReadStatus = settledPost.read,
-        )
-      )
-    },
+    onToggleReadClick = onToggleReadClick,
   )
 }
 
@@ -1585,6 +1667,7 @@ private fun ReaderActionsPanel(
   onFontScaleFactorChange: (Float) -> Unit,
   onFontLineHeightFactorChange: (Float) -> Unit,
   modifier: Modifier = Modifier,
+  dragModifier: Modifier = Modifier,
   sharedPillTransition: FloatingBottomBarSharedTransition = FloatingBottomBarSharedTransition.None,
   overriddenColorScheme: AppColorScheme? = null,
   onBookmarkClick: (() -> Unit)? = null,
@@ -1631,6 +1714,7 @@ private fun ReaderActionsPanel(
           )
           .clip(ReaderActionsPanelShape)
           .pointerInput(Unit) {}
+          .then(if (isPanelExpanded) Modifier else dragModifier)
           .then(
             if (isPanelExpanded) {
               Modifier.pointerInput(collapsePanel) {

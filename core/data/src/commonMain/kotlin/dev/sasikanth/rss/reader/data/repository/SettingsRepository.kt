@@ -89,6 +89,7 @@ class SettingsRepository(
   private val listItemDividersKey = booleanPreferencesKey("bramante_list_item_dividers")
   private val listFeedColorBarKey = booleanPreferencesKey("bramante_list_feed_color_bar")
   private val listDaySeparatorsKey = booleanPreferencesKey("bramante_list_day_separators")
+  private val readerBarPositionKey = stringPreferencesKey("bramante_reader_bar_position")
   private val enableNotificationsKey = booleanPreferencesKey("enable_notifications")
   private val groupByFeedNotificationsKey = booleanPreferencesKey("group_by_feed_notifications")
   private val downloadFullContentKey = booleanPreferencesKey("download_full_content")
@@ -288,6 +289,12 @@ class SettingsRepository(
   val offlineWifiOnly: Flow<Boolean> =
     dataStore.data
       .map { preferences -> preferences[offlineWifiOnlyKey] ?: true }
+      .distinctUntilChanged()
+
+  /** Where the reader's action bar sits: "bottom", "left" or "right". */
+  val readerBarPosition: Flow<String> =
+    dataStore.data
+      .map { preferences -> preferences[readerBarPositionKey] ?: "bottom" }
       .distinctUntilChanged()
 
   /** Feeds whose articles open in the web view instead of the feed content. */
@@ -527,6 +534,10 @@ class SettingsRepository(
 
   suspend fun toggleOfflineImages(value: Boolean) {
     dataStore.edit { preferences -> preferences[offlineImagesKey] = value }
+  }
+
+  suspend fun updateReaderBarPosition(position: String) {
+    dataStore.edit { preferences -> preferences[readerBarPositionKey] = position }
   }
 
   suspend fun toggleOfflineWifiOnly(value: Boolean) {
