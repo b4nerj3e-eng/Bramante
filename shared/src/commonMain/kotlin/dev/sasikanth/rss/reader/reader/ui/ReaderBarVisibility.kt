@@ -56,9 +56,6 @@ internal class ReaderBarVisibility(private val thresholdPx: Float) {
   var isVisible by mutableStateOf(true)
     private set
 
-  /** Where the bar is shown right now (it always sits at the bottom while a panel is open). */
-  var position by mutableStateOf(ReaderBarPosition.Bottom)
-
   private var accumulated = 0f
 
   /** [delta] is positive when the content moves forward (the reader scrolls down the page). */
@@ -91,9 +88,6 @@ internal class ReaderBarVisibility(private val thresholdPx: Float) {
 }
 
 internal val LocalReaderScrollReporter = staticCompositionLocalOf<(Float) -> Unit> { {} }
-
-/** The reader's bar visibility, so pages can keep content that can't scroll out from under it. */
-internal val LocalReaderBarVisibility = staticCompositionLocalOf<ReaderBarVisibility?> { null }
 
 /** Scales down fling velocity so a quick flick needs more intent to change the article. */
 @OptIn(ExperimentalFoundationApi::class)

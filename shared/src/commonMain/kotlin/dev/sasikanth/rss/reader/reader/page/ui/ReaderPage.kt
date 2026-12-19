@@ -103,10 +103,7 @@ import dev.sasikanth.rss.reader.reader.page.ReaderPreferences
 import dev.sasikanth.rss.reader.reader.page.ReaderProcessingProgress
 import dev.sasikanth.rss.reader.reader.ui.ImageClickEvent
 import dev.sasikanth.rss.reader.reader.ui.LocalOnImageClick
-import dev.sasikanth.rss.reader.reader.ui.LocalReaderBarVisibility
 import dev.sasikanth.rss.reader.reader.ui.READER_BACKDROP_SCROLL_FADE_DISTANCE
-import dev.sasikanth.rss.reader.reader.ui.ReaderBarPosition
-import dev.sasikanth.rss.reader.reader.ui.ReaderSideBarWidth
 import dev.sasikanth.rss.reader.ui.AppTheme
 import dev.sasikanth.rss.reader.ui.LocalImageSharedElementScopeKey
 import dev.sasikanth.rss.reader.ui.PostSharedElementScope
@@ -222,34 +219,12 @@ internal fun ReaderPage(
     Box(modifier = modifier.clipToBounds()) {
       when (contentType) {
         ReaderContentType.Article if showWebView && isOnline -> {
-          // The web page leaves room for the reader's bar while the bar is shown (below it, or
-          // beside it when docked on a side), so cookie banners and other boxes fixed to the page
-          // edges stay reachable. When the bar hides while scrolling, the page takes it back.
-          val barVisibility = LocalReaderBarVisibility.current
-          val isBarVisible = barVisibility?.isVisible ?: true
-          val barPosition = barVisibility?.position ?: ReaderBarPosition.Bottom
-          val sideBarSpace = ReaderSideBarWidth + 12.dp
           ReaderWebView(
             url = readerPost.link,
             onDoubleTap = pageViewModel::toggleWebView,
             active = pagerState.settledPage == page,
             modifier =
-              Modifier.fillMaxSize()
-                .padding(
-                  top = contentPaddingValues.calculateTopPadding(),
-                  bottom =
-                    if (isBarVisible && barPosition == ReaderBarPosition.Bottom) {
-                      contentPaddingValues.calculateBottomPadding()
-                    } else {
-                      0.dp
-                    },
-                  start =
-                    if (isBarVisible && barPosition == ReaderBarPosition.Left) sideBarSpace
-                    else 0.dp,
-                  end =
-                    if (isBarVisible && barPosition == ReaderBarPosition.Right) sideBarSpace
-                    else 0.dp,
-                ),
+              Modifier.fillMaxSize().padding(top = contentPaddingValues.calculateTopPadding()),
           )
         }
         ReaderContentType.Article -> {

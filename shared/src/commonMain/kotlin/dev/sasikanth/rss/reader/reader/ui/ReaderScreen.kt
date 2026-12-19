@@ -1195,7 +1195,6 @@ internal fun ReaderScreen(
                       CompositionLocalProvider(
                         LocalViewConfiguration provides baseViewConfiguration,
                         LocalReaderScrollReporter provides barVisibility::onContentScroll,
-                        LocalReaderBarVisibility provides barVisibility,
                       ) {
                         val readerPost =
                           if (page in 0 until posts.itemCount) {
@@ -1335,7 +1334,6 @@ internal fun ReaderScreen(
                 } else {
                   ReaderBarPosition.Bottom
                 }
-              SideEffect { barVisibility.position = barPosition }
               val barDragOffset = remember { mutableStateOf(Offset.Zero) }
               ReaderSettledActionsPanel(
                 modifier =

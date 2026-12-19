@@ -183,6 +183,8 @@ internal actual fun ReaderWebView(
         val verticalLockSlop = ViewConfiguration.get(context).scaledTouchSlop.toFloat()
         var lastTouchX = 0f
         var lastTouchY = 0f
+        var lastMoveY = 0f
+        var lastMoveScrollY = 0
         setOnLongClickListener { view ->
           val onMediaLongPress = currentOnMediaLongPress ?: return@setOnLongClickListener false
           val webView = view as WebView
@@ -225,6 +227,18 @@ internal actual fun ReaderWebView(
           if (event.actionMasked == MotionEvent.ACTION_DOWN) {
             lastTouchX = event.x
             lastTouchY = event.y
+            lastMoveY = event.y
+            lastMoveScrollY = view.scrollY
+          }
+          // Swipes that don't scroll the page itself (a cookie banner or a dialog that locks the
+          // page, or a box with its own scroll) still hide and show the reader's bar, so whatever
+          // the page fixes at the bottom can be reached by swiping up on it.
+          if (event.actionMasked == MotionEvent.ACTION_MOVE && event.pointerCount == 1) {
+            if (view.scrollY == lastMoveScrollY) {
+              currentScrollReporter(lastMoveY - event.y)
+            }
+            lastMoveY = event.y
+            lastMoveScrollY = view.scrollY
           }
           // Once the finger has clearly moved up or down, the gesture is a scroll of the page:
           // keep it here so a slight sideways drift doesn't switch article.
