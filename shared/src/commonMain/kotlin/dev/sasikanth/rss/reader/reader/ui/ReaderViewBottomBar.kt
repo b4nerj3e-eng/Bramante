@@ -334,15 +334,21 @@ internal fun ReaderActionPill(
     }
 
     if (isWebView) {
-      // The web view has no full article or translation, so the bar offers sharing the page shown
-      // and keeps the read toggle in the middle.
+      // The web view has no full article, so its slot shares the page shown instead. It keeps the
+      // same size as in the RSS view so the bar doesn't change width when switching views.
       Spacer(Modifier.width(4.dp))
-      PillIconButton(
-        label = stringResource(Res.string.share),
-        icon = TwineIcons.Share,
-        onClick = onShareClick,
-        contentColor = { colorScheme.onSurfaceVariant },
-      )
+      val shareLabel = stringResource(Res.string.share)
+      ActionTooltip(label = shareLabel) {
+        BottomBarToggleIconButton(
+          label = shareLabel,
+          icon = TwineIcons.Share,
+          onClick = onShareClick,
+          verticalPadding = { toggleVerticalPaddingState.value },
+          backgroundColor = { colorScheme.surfaceContainerHighest },
+          contentColor = { colorScheme.onSurface },
+          minWidth = { toggleWidthState.value },
+        )
+      }
     } else {
       Spacer(Modifier.width(4.dp))
 
@@ -431,6 +437,16 @@ internal fun ReaderActionPill(
       Row(verticalAlignment = Alignment.CenterVertically) {
         Spacer(Modifier.width(4.dp))
         readToggle()
+        if (onTranslateClick != null && isWebView) {
+          // Translation only works on the RSS view; the button stays, dimmed, so the bar keeps
+          // its size.
+          PillIconButton(
+            label = stringResource(Res.string.readerTranslate),
+            icon = TranslateIcon,
+            onClick = {},
+            contentColor = { colorScheme.onSurfaceVariant.copy(alpha = 0.3f) },
+          )
+        }
         if (onTranslateClick != null && !isWebView) {
           PillIconButton(
             label =
@@ -516,7 +532,8 @@ internal fun ReaderSideActionPill(
           label = stringResource(Res.string.share),
           icon = TwineIcons.Share,
           onClick = onShareClick,
-          contentColor = { colorScheme.onSurfaceVariant },
+          contentColor = { colorScheme.onSurface },
+          backgroundColor = colorScheme.surfaceContainerHighest,
         )
       }
     } else {
@@ -537,6 +554,14 @@ internal fun ReaderSideActionPill(
         icon = if (postRead) TwineIcons.VisibilityOff else TwineIcons.Visibility,
         onClick = onToggleReadClick,
         contentColor = { colorScheme.onSurfaceVariant },
+      )
+    }
+    if (onTranslateClick != null && isWebView) {
+      SideIconButton(
+        label = stringResource(Res.string.readerTranslate),
+        icon = TranslateIcon,
+        onClick = {},
+        contentColor = { colorScheme.onSurfaceVariant.copy(alpha = 0.3f) },
       )
     }
     if (onTranslateClick != null && !isWebView) {

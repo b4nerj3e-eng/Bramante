@@ -991,7 +991,7 @@ internal fun ReaderScreen(
                     translationY = -hidden * size.height
                     alpha = 1f - hidden
                   },
-              expandedHeight = if (settledIsWebView) 56.dp else 72.dp,
+              expandedHeight = 56.dp,
               colors =
                 TopAppBarDefaults.topAppBarColors(
                   containerColor = webBandColor ?: Color.Transparent,
