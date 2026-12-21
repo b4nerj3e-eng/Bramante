@@ -18,12 +18,16 @@
 package dev.sasikanth.rss.reader.reader.page.ui
 
 import androidx.compose.runtime.mutableStateMapOf
+import androidx.compose.ui.graphics.Color
 
 /** What the in-app web view is showing for each article, keyed by the article's link. */
 internal object ReaderWebPages {
 
   /** The page currently shown, which differs from the article link after following a link. */
   val currentUrls = mutableStateMapOf<String, String>()
+
+  /** The colour at the top of the page, used for the band behind the reader's top bar. */
+  val pageColors = mutableStateMapOf<String, Color>()
 
   fun currentUrl(articleLink: String): String = currentUrls[articleLink] ?: articleLink
 }

@@ -97,6 +97,7 @@ import androidx.compose.ui.graphics.ColorProducer
 import androidx.compose.ui.graphics.drawOutline
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
@@ -162,6 +163,7 @@ import dev.sasikanth.rss.reader.reader.page.ui.MediaControls
 import dev.sasikanth.rss.reader.reader.page.ui.ReaderPage
 import dev.sasikanth.rss.reader.reader.page.ui.ReaderSleepTimerContent
 import dev.sasikanth.rss.reader.reader.page.ui.ReaderWebPages
+import dev.sasikanth.rss.reader.reader.page.ui.StatusBarDarkIcons
 import dev.sasikanth.rss.reader.reader.page.ui.nextPlaybackSpeed
 import dev.sasikanth.rss.reader.reader.resolveDynamicThemeSeedUrl
 import dev.sasikanth.rss.reader.resources.icons.ArrowBack
@@ -779,6 +781,11 @@ internal fun ReaderScreen(
       val settledShowWebView by settledShowWebViewFlow.collectAsStateWithLifecycle()
       val settledIsWebView = settledShowWebView && settledPageViewModel?.canShowWebView == true
       SideEffect { isSettledPageWebView = settledIsWebView }
+      // In the web view the band behind the top bar takes the page's own colour, so light pages
+      // don't get a dark block on top.
+      val webBandColor =
+        if (settledIsWebView) settledPost?.let { ReaderWebPages.pageColors[it.link] } else null
+      StatusBarDarkIcons(dark = webBandColor != null && webBandColor.luminance() > 0.5f)
 
       ShortcutHandler { event ->
         if (event.type != KeyEventType.KeyUp) return@ShortcutHandler false
@@ -984,10 +991,10 @@ internal fun ReaderScreen(
                     translationY = -hidden * size.height
                     alpha = 1f - hidden
                   },
-              expandedHeight = 72.dp,
+              expandedHeight = if (settledIsWebView) 56.dp else 72.dp,
               colors =
                 TopAppBarDefaults.topAppBarColors(
-                  containerColor = Color.Transparent,
+                  containerColor = webBandColor ?: Color.Transparent,
                   scrolledContainerColor = Color.Transparent,
                 ),
               navigationIcon = {

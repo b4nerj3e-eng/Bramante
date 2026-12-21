@@ -39,6 +39,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.viewinterop.AndroidView
@@ -69,6 +70,7 @@ private class ReaderWebCallbacks {
   var onMediaLongPress: ((ReaderMedia) -> Unit)? = null
   var onImageClick: (ImageClickEvent) -> Unit = {}
   var onHistoryChanged: (WebView) -> Unit = {}
+  var onPageColor: (Int) -> Unit = {}
 }
 
 private class ReaderWebViewTag(
@@ -147,6 +149,7 @@ internal actual fun ReaderWebView(
           ReaderWebPages.currentUrls.remove(url)
         }
       }
+      this.onPageColor = { argb -> ReaderWebPages.pageColors[url] = Color(argb) }
     }
   }
 
@@ -259,11 +262,22 @@ private fun createReaderWebView(context: Context): WebView {
           if (pageVisibleAt == 0L) pageVisibleAt = SystemClock.uptimeMillis()
           view.evaluateJavascript(MEDIA_POLICY_SCRIPT, null)
           view.evaluateJavascript(IMAGE_TAP_SCRIPT, null)
+          reportPageColor(view)
         }
 
         override fun onPageFinished(view: WebView, url: String?) {
           view.evaluateJavascript(MEDIA_POLICY_SCRIPT, null)
           view.evaluateJavascript(IMAGE_TAP_SCRIPT, null)
+          reportPageColor(view)
+        }
+
+        private fun reportPageColor(view: WebView) {
+          view.evaluateJavascript(PAGE_COLOR_SCRIPT) { result ->
+            val parts = result?.trim('"')?.split(",")?.mapNotNull { it.trim().toIntOrNull() }
+            if (parts != null && parts.size == 3) {
+              callbacks.onPageColor(android.graphics.Color.rgb(parts[0], parts[1], parts[2]))
+            }
+          }
         }
 
         override fun doUpdateVisitedHistory(view: WebView, url: String?, isReload: Boolean) {
@@ -519,6 +533,40 @@ private val IMAGE_TAP_SCRIPT =
       e.stopImmediatePropagation();
       $IMAGE_TAP_INTERFACE.openImage(url);
     }, true);
+  })();
+  """
+    .trimIndent()
+
+// The colour the page paints at its top (its theme-color, else the background of the header or of
+// the page), as "r,g,b", so the reader's top bar can blend with it. Empty when it can't tell.
+private val PAGE_COLOR_SCRIPT =
+  """
+  (function() {
+    function rgb(c) {
+      var m = c && c.match(/rgba?\(([^)]+)\)/);
+      if (!m) return null;
+      var p = m[1].split(',').map(function(x) { return parseFloat(x); });
+      if (p.length > 3 && p[3] < 0.9) return null;
+      return [Math.round(p[0]), Math.round(p[1]), Math.round(p[2])];
+    }
+    function css(c) {
+      var d = document.createElement('div');
+      d.style.color = c;
+      document.body.appendChild(d);
+      var v = getComputedStyle(d).color;
+      d.remove();
+      return v;
+    }
+    var meta = document.querySelector('meta[name="theme-color"]');
+    var c = meta && meta.content ? rgb(css(meta.content)) : null;
+    if (!c) {
+      var el = document.elementFromPoint(window.innerWidth / 2, 2);
+      while (el && !c) { c = rgb(getComputedStyle(el).backgroundColor); el = el.parentElement; }
+    }
+    if (!c) c = rgb(getComputedStyle(document.body).backgroundColor);
+    if (!c) c = rgb(getComputedStyle(document.documentElement).backgroundColor);
+    if (!c) c = [255, 255, 255];
+    return c.join(',');
   })();
   """
     .trimIndent()
