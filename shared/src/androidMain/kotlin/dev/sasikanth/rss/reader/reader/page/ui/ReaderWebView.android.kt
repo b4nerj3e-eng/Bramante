@@ -231,6 +231,8 @@ private fun createReaderWebView(context: Context): WebView {
       )
     settings.javaScriptEnabled = true
     settings.domStorageEnabled = true
+    // Draw the page even while it's off screen, so it is already painted as it slides in.
+    settings.offscreenPreRaster = true
     settings.loadWithOverviewMode = true
     settings.useWideViewPort = true
     settings.builtInZoomControls = true
