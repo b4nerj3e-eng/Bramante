@@ -545,6 +545,37 @@ private val MEDIA_POLICY_SCRIPT =
       return Date.now() - Math.max(lastTouch, window.__bramanteNativeTouch || 0);
     }
     function isGifLike(v) { return v.loop && !v.controls && v.muted; }
+    // The video controls' three-dot menu (download, speed, picture-in-picture) can't be closed in
+    // the WebView once open, so it is emptied: the button then goes away. Download and 2x are in
+    // the app's own long-press and hold gestures.
+    function trimControls(v) {
+      if (!(v instanceof HTMLVideoElement) || v.dataset.bramanteTrimmed) return;
+      v.dataset.bramanteTrimmed = '1';
+      try {
+        if (v.controlsList) {
+          ['nodownload', 'noplaybackrate', 'noremoteplayback'].forEach(function(t) {
+            v.controlsList.add(t);
+          });
+        }
+        v.disablePictureInPicture = true;
+        v.disableRemotePlayback = true;
+      } catch (e) {}
+    }
+    document.querySelectorAll('video').forEach(trimControls);
+    ['loadedmetadata', 'play', 'pointerdown'].forEach(function(t) {
+      document.addEventListener(t, function(e) { trimControls(e.target); }, true);
+    });
+    try {
+      new MutationObserver(function(list) {
+        list.forEach(function(m) {
+          m.addedNodes.forEach(function(n) {
+            if (n.nodeType !== 1) return;
+            if (n.tagName === 'VIDEO') trimControls(n);
+            else if (n.querySelectorAll) n.querySelectorAll('video').forEach(trimControls);
+          });
+        });
+      }).observe(document.documentElement, { childList: true, subtree: true });
+    } catch (e) {}
     document.addEventListener('play', function(e) {
       var v = e.target;
       if (!(v instanceof HTMLMediaElement)) return;
