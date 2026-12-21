@@ -396,6 +396,7 @@ class FeedFetcherTest {
     assertTrue(validPost.fullContent?.contains("Full article body") == true)
     assertFalse(validPost.fullContentUnavailable)
   }
+
   @Test
   fun fetchRetriesWithBrowserHeadersWhenBlockedByWaf() = runTest {
     val elCorreoGallegoXml =
