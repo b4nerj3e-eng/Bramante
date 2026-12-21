@@ -19,9 +19,12 @@ package dev.sasikanth.rss.reader.reader.page.ui
 
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
@@ -36,6 +39,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -445,6 +449,12 @@ internal fun ProvideReaderMarkdownLocals(
   }
 }
 
+/** How hidden the reader's top bar is: 0 shown, 1 hidden. The top scrim shrinks with it. */
+internal val LocalReaderTopBarHiddenFraction = compositionLocalOf<() -> Float> { { 0f } }
+
+private val TopScrimFadeWithBar = 32.dp
+private val TopScrimFadeWithoutBar = 16.dp
+
 @Composable
 internal fun Modifier.readerContentWidthAndScrims(
   listState: LazyListState,
@@ -455,7 +465,22 @@ internal fun Modifier.readerContentWidthAndScrims(
 ): Modifier {
   val density = LocalDensity.current
   val topScrimSolidPx = with(density) { topPadding.toPx() }
-  val topScrimFadePx = with(density) { 72.dp.toPx() }
+  val topScrimFadePx = with(density) { TopScrimFadeWithBar.toPx() }
+  val statusBarPx =
+    with(density) { WindowInsets.statusBars.asPaddingValues().calculateTopPadding().toPx() }
+  val hiddenFractionProvider = LocalReaderTopBarHiddenFraction.current
+  val shortFadePx = with(density) { TopScrimFadeWithoutBar.toPx() }
+  val topFadeSizeProvider =
+    remember(hiddenFractionProvider, topScrimSolidPx, topScrimFadePx, statusBarPx, shortFadePx) {
+      {
+        val hidden = hiddenFractionProvider().coerceIn(0f, 1f)
+        val barPx = (topScrimSolidPx - statusBarPx).coerceAtLeast(0f)
+        Pair(
+          statusBarPx + barPx * (1f - hidden),
+          topScrimFadePx + (shortFadePx - topScrimFadePx) * hidden,
+        )
+      }
+    }
   val bottomScrimHeightPx = with(density) { 96.dp.toPx() }
   val topScrimAlphaProvider =
     remember(listState) {
@@ -512,6 +537,7 @@ internal fun Modifier.readerContentWidthAndScrims(
       fadeColor = Color.Unspecified,
       fadeColorProvider = fadeColorProvider,
       useAlphaCutoutTopProvider = useAlphaCutoutTopProvider,
+      topFadeSizeProvider = topFadeSizeProvider,
     )
 }
 

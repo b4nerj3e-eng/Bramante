@@ -157,6 +157,7 @@ import dev.sasikanth.rss.reader.reader.ReaderViewModel
 import dev.sasikanth.rss.reader.reader.page.ReaderPageViewModel
 import dev.sasikanth.rss.reader.reader.page.ReaderTranslation
 import dev.sasikanth.rss.reader.reader.page.ReaderTranslationMessage
+import dev.sasikanth.rss.reader.reader.page.ui.LocalReaderTopBarHiddenFraction
 import dev.sasikanth.rss.reader.reader.page.ui.MediaControls
 import dev.sasikanth.rss.reader.reader.page.ui.ReaderPage
 import dev.sasikanth.rss.reader.reader.page.ui.ReaderSleepTimerContent
@@ -964,7 +965,14 @@ internal fun ReaderScreen(
 
       val edgeFadeSurfaceColor = if (isFloatingPane) readerContainerColor else Color.Unspecified
 
-      CompositionLocalProvider(LocalEdgeFadeSurfaceColor provides edgeFadeSurfaceColor) {
+      // A solid-ish backing so the top bar buttons stay readable over light header images.
+      val topBarButtonBackground = colorScheme.backdrop.copy(alpha = 0.72f)
+      val topBarHiddenFractionProvider =
+        remember(topBarHiddenFraction) { { topBarHiddenFraction.value } }
+      CompositionLocalProvider(
+        LocalEdgeFadeSurfaceColor provides edgeFadeSurfaceColor,
+        LocalReaderTopBarHiddenFraction provides topBarHiddenFractionProvider,
+      ) {
         Scaffold(
           modifier = modifier.fillMaxSize().then(interactionModifier),
           topBar = {
@@ -987,6 +995,7 @@ internal fun ReaderScreen(
                   ReaderNavIcon.None -> Unit
                   ReaderNavIcon.Back -> {
                     CircularIconButton(
+                      backgroundColor = topBarButtonBackground,
                       modifier = Modifier.padding(start = 12.dp),
                       icon = TwineIcons.ArrowBack,
                       label = stringResource(Res.string.buttonGoBack),
@@ -995,6 +1004,7 @@ internal fun ReaderScreen(
                   }
                   ReaderNavIcon.Close -> {
                     CircularIconButton(
+                      backgroundColor = topBarButtonBackground,
                       modifier = Modifier.padding(start = 12.dp),
                       icon = TwineIcons.Close,
                       label = stringResource(Res.string.buttonClose),
@@ -1004,11 +1014,19 @@ internal fun ReaderScreen(
                 }
               },
               title = {
-                ReaderTopBarTitle(pagerState = pagerState, totalPageCount = posts.itemCount)
+                Box(
+                  modifier =
+                    Modifier.clip(RoundedCornerShape(50))
+                      .background(topBarButtonBackground)
+                      .padding(horizontal = 12.dp, vertical = 6.dp)
+                ) {
+                  ReaderTopBarTitle(pagerState = pagerState, totalPageCount = posts.itemCount)
+                }
               },
               actions = {
                 if (toggleReaderPaneExpanded != null) {
                   CircularIconButton(
+                    backgroundColor = topBarButtonBackground,
                     modifier = Modifier.padding(end = 12.dp),
                     icon =
                       if (isReaderPaneExpanded) {
