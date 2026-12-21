@@ -137,7 +137,13 @@ internal fun ReaderMediaMenu(media: ReaderMedia, onDismiss: () -> Unit) {
         MediaMenuItem(icon = TwineIcons.OpenBrowser, label = openLabel) {
           dismissThen { runCatching { uriHandler.openUri(media.url) } }
         }
-        if (canDownloadVideos && UrlUtils.videoProviderName(media.url) == null) {
+        // Direct video files can be saved; YouTube, Vimeo or PeerTube pages and streams can't.
+        val provider = UrlUtils.videoProviderName(media.url)
+        if (
+          canDownloadVideos &&
+            (provider == null || provider == "Video") &&
+            !media.url.substringBefore('?').endsWith(".m3u8", ignoreCase = true)
+        ) {
           MediaMenuItem(
             icon = TwineIcons.Download,
             label = stringResource(Res.string.mediaMenuDownloadVideo),
