@@ -210,6 +210,7 @@ import kotlin.math.abs
 import kotlin.math.roundToInt
 import kotlin.time.Duration.Companion.milliseconds
 import kotlinx.coroutines.FlowPreview
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.debounce
 import kotlinx.coroutines.flow.distinctUntilChanged
@@ -311,10 +312,21 @@ internal fun ReaderScreen(
   LaunchedEffect(pagerState, barVisibility) {
     snapshotFlow { pagerState.settledPage }.collect { barVisibility.show() }
   }
+  // In the web view the top bar stays put: the page starts below it and moving either of them
+  // while scrolling looked jumpy.
+  var isSettledPageWebView by remember { mutableStateOf(false) }
   val topBarHiddenFraction =
     animateFloatAsState(
       targetValue =
-        if (barVisibility.isVisible || state.panelContent != ReaderPanelContent.Actions) 0f else 1f,
+        if (
+          barVisibility.isVisible ||
+            isSettledPageWebView ||
+            state.panelContent != ReaderPanelContent.Actions
+        ) {
+          0f
+        } else {
+          1f
+        },
       label = "readerTopBarHiddenFraction",
     )
   val pagerHapticFeedback = LocalHapticFeedback.current
@@ -761,6 +773,11 @@ internal fun ReaderScreen(
           null
         }
       val settledPageViewModel = settledPost?.let { pageViewModelFactory.invoke(it) }
+      val settledShowWebViewFlow =
+        settledPageViewModel?.showWebView ?: remember { MutableStateFlow(false) }
+      val settledShowWebView by settledShowWebViewFlow.collectAsStateWithLifecycle()
+      val settledIsWebView = settledShowWebView && settledPageViewModel?.canShowWebView == true
+      SideEffect { isSettledPageWebView = settledIsWebView }
 
       ShortcutHandler { event ->
         if (event.type != KeyEventType.KeyUp) return@ShortcutHandler false

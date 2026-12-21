@@ -19,12 +19,9 @@ package dev.sasikanth.rss.reader.reader.page.ui
 
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.PaddingValues
-import androidx.compose.foundation.layout.WindowInsets
-import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
@@ -222,19 +219,12 @@ internal fun ReaderPage(
     Box(modifier = modifier.clipToBounds()) {
       when (contentType) {
         ReaderContentType.Article if showWebView && isOnline -> {
-          // The page sits right below the status bar and the top bar floats over it, like the
-          // bottom one: moving the page with the bar would shift it under the finger and fight the
-          // scroll.
-          val statusBarPadding =
-            WindowInsets.statusBars
-              .asPaddingValues()
-              .calculateTopPadding()
-              .coerceAtMost(contentPaddingValues.calculateTopPadding())
           ReaderWebView(
             url = readerPost.link,
             onDoubleTap = pageViewModel::toggleWebView,
             active = pagerState.settledPage == page,
-            modifier = Modifier.fillMaxSize().padding(top = statusBarPadding),
+            modifier =
+              Modifier.fillMaxSize().padding(top = contentPaddingValues.calculateTopPadding()),
           )
         }
         ReaderContentType.Article -> {
