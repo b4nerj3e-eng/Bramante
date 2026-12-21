@@ -363,6 +363,11 @@ private fun createReaderWebView(context: Context): WebView {
       callbacks.scrollReporter((scrollY - oldScrollY).toFloat())
     }
     setOnTouchListener { view, event ->
+      when (event.actionMasked) {
+        MotionEvent.ACTION_DOWN -> ReaderWebPages.isTouching.value = true
+        MotionEvent.ACTION_UP,
+        MotionEvent.ACTION_CANCEL -> ReaderWebPages.isTouching.value = false
+      }
       if (holdToFastForward.onTouchEvent(event)) {
         cancelTouch(view, event)
         return@setOnTouchListener true
@@ -377,7 +382,7 @@ private fun createReaderWebView(context: Context): WebView {
         lastUserTouchAt = SystemClock.uptimeMillis()
         lastTouchX = event.x
         lastTouchY = event.y
-        lastMoveY = event.y
+        lastMoveY = event.rawY
         lastMoveScrollY = view.scrollY
         movedSinceDown = false
       }
@@ -390,9 +395,9 @@ private fun createReaderWebView(context: Context): WebView {
       // fixes at the bottom can be reached by swiping up on it.
       if (event.actionMasked == MotionEvent.ACTION_MOVE && event.pointerCount == 1) {
         if (view.scrollY == lastMoveScrollY) {
-          callbacks.scrollReporter(lastMoveY - event.y)
+          callbacks.scrollReporter(lastMoveY - event.rawY)
         }
-        lastMoveY = event.y
+        lastMoveY = event.rawY
         lastMoveScrollY = view.scrollY
       }
       // Once the finger has clearly moved up or down, the gesture is a scroll of the page: keep it

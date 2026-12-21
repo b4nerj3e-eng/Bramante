@@ -17,6 +17,8 @@
 
 package dev.sasikanth.rss.reader.reader.page.ui
 
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.WindowInsets
@@ -44,6 +46,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
@@ -115,8 +118,11 @@ import dev.sasikanth.rss.reader.ui.PostSharedElementScope
 import dev.sasikanth.rss.reader.ui.verticalAlphaEdgeFade
 import dev.sasikanth.rss.reader.utils.LocalAmoledSetting
 import dev.sasikanth.rss.reader.utils.LocalBlockImage
+import kotlin.math.abs
 import kotlin.time.Instant
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.launch
 import org.intellij.markdown.MarkdownElementTypes
 import org.intellij.markdown.ast.ASTNode
@@ -230,6 +236,18 @@ internal fun ReaderPage(
           val statusBarPadding =
             WindowInsets.statusBars.asPaddingValues().calculateTopPadding().coerceAtMost(topPadding)
           val topBarHiddenFraction = LocalReaderTopBarHiddenFraction.current
+          val pageHiddenFraction = remember { Animatable(topBarHiddenFraction()) }
+          LaunchedEffect(pageHiddenFraction) {
+            snapshotFlow { if (ReaderWebPages.isTouching.value) null else topBarHiddenFraction() }
+              .filterNotNull()
+              .collectLatest { target ->
+                if (abs(target - pageHiddenFraction.value) > 0.2f) {
+                  pageHiddenFraction.animateTo(target, tween(durationMillis = 220))
+                } else {
+                  pageHiddenFraction.snapTo(target)
+                }
+              }
+          }
           ReaderWebView(
             url = readerPost.link,
             onDoubleTap = pageViewModel::toggleWebView,
@@ -237,7 +255,7 @@ internal fun ReaderPage(
             modifier =
               Modifier.fillMaxSize().padding(top = statusBarPadding).graphicsLayer {
                 translationY =
-                  (topPadding - statusBarPadding).toPx() * (1f - topBarHiddenFraction())
+                  (topPadding - statusBarPadding).toPx() * (1f - pageHiddenFraction.value)
               },
           )
         }
