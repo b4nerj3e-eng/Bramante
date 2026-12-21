@@ -26,10 +26,12 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.viewinterop.AndroidView
 import dev.sasikanth.rss.reader.core.network.utils.UrlUtils
 import dev.sasikanth.rss.reader.utils.FullscreenWebChromeClient
+import dev.sasikanth.rss.reader.utils.HoldToFastForward
+import dev.sasikanth.rss.reader.utils.cancelTouch
 
 internal actual fun canPlayVideoInline(url: String): Boolean = UrlUtils.youTubeVideoId(url) != null
 
-@SuppressLint("SetJavaScriptEnabled")
+@SuppressLint("SetJavaScriptEnabled", "ClickableViewAccessibility")
 @Composable
 internal actual fun InlineVideoPlayer(url: String, modifier: Modifier) {
   val videoId = UrlUtils.youTubeVideoId(url) ?: return
@@ -48,11 +50,27 @@ internal actual fun InlineVideoPlayer(url: String, modifier: Modifier) {
         settings.domStorageEnabled = true
         settings.mediaPlaybackRequiresUserGesture = false
         webChromeClient = FullscreenWebChromeClient(context).also { tag = it }
+        // Holding the video plays it at double speed until the finger lifts. The embed is driven
+        // through the YouTube player's postMessage interface (enablejsapi=1).
+        val holdToFastForward =
+          HoldToFastForward(
+            view = this,
+            onHold = { _, _, engage -> evaluateJavascript(youTubeSetRateScript(2)) { engage() } },
+            onRelease = { evaluateJavascript(youTubeSetRateScript(1), null) },
+          )
+        setOnTouchListener { view, event ->
+          if (holdToFastForward.onTouchEvent(event)) {
+            cancelTouch(view, event)
+            true
+          } else {
+            false
+          }
+        }
         // YouTube rejects embeds without a Referer (error 153), so the page is loaded with an
         // https origin that identifies the app.
         loadDataWithBaseURL(
           "https://${context.packageName}",
-          youTubeEmbedHtml(videoId),
+          youTubeEmbedHtml(videoId, origin = "https://${context.packageName}"),
           "text/html",
           "utf-8",
           null,
@@ -67,7 +85,12 @@ internal actual fun InlineVideoPlayer(url: String, modifier: Modifier) {
   )
 }
 
-private fun youTubeEmbedHtml(videoId: String): String =
+private fun youTubeSetRateScript(rate: Int): String =
+  "(function(){var f=document.getElementById('player');if(f&&f.contentWindow){" +
+    "f.contentWindow.postMessage(JSON.stringify({event:'command',func:'setPlaybackRate'," +
+    "args:[$rate]}),'*');}})();"
+
+private fun youTubeEmbedHtml(videoId: String, origin: String): String =
   """
   <!DOCTYPE html>
   <html>
@@ -76,7 +99,7 @@ private fun youTubeEmbedHtml(videoId: String): String =
   <style>html,body{margin:0;padding:0;height:100%;background:#000;overflow:hidden}iframe{position:absolute;inset:0;width:100%;height:100%;border:0}</style>
   </head>
   <body>
-  <iframe src="https://www.youtube.com/embed/$videoId?autoplay=1&mute=0&playsinline=1&rel=0"
+  <iframe id="player" src="https://www.youtube.com/embed/$videoId?autoplay=1&mute=0&playsinline=1&rel=0&enablejsapi=1&origin=$origin"
     referrerpolicy="strict-origin-when-cross-origin"
     allow="autoplay; encrypted-media; picture-in-picture; fullscreen" allowfullscreen></iframe>
   </body>

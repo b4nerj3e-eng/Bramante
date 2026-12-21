@@ -19,9 +19,12 @@ package dev.sasikanth.rss.reader.reader.page.ui
 
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
@@ -46,6 +49,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ColorProducer
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
@@ -103,6 +107,7 @@ import dev.sasikanth.rss.reader.reader.page.ReaderPreferences
 import dev.sasikanth.rss.reader.reader.page.ReaderProcessingProgress
 import dev.sasikanth.rss.reader.reader.ui.ImageClickEvent
 import dev.sasikanth.rss.reader.reader.ui.LocalOnImageClick
+import dev.sasikanth.rss.reader.reader.ui.LocalReaderTopBarHiddenFraction
 import dev.sasikanth.rss.reader.reader.ui.READER_BACKDROP_SCROLL_FADE_DISTANCE
 import dev.sasikanth.rss.reader.ui.AppTheme
 import dev.sasikanth.rss.reader.ui.LocalImageSharedElementScopeKey
@@ -219,12 +224,21 @@ internal fun ReaderPage(
     Box(modifier = modifier.clipToBounds()) {
       when (contentType) {
         ReaderContentType.Article if showWebView && isOnline -> {
+          // The page starts below the status bar and is pushed down by the top bar's height only
+          // while that bar is shown, so it follows the bar as it slides away on scroll.
+          val topPadding = contentPaddingValues.calculateTopPadding()
+          val statusBarPadding =
+            WindowInsets.statusBars.asPaddingValues().calculateTopPadding().coerceAtMost(topPadding)
+          val topBarHiddenFraction = LocalReaderTopBarHiddenFraction.current
           ReaderWebView(
             url = readerPost.link,
             onDoubleTap = pageViewModel::toggleWebView,
             active = pagerState.settledPage == page,
             modifier =
-              Modifier.fillMaxSize().padding(top = contentPaddingValues.calculateTopPadding()),
+              Modifier.fillMaxSize().padding(top = statusBarPadding).graphicsLayer {
+                translationY =
+                  (topPadding - statusBarPadding).toPx() * (1f - topBarHiddenFraction())
+              },
           )
         }
         ReaderContentType.Article -> {
