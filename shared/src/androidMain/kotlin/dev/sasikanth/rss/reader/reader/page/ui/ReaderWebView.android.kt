@@ -54,6 +54,7 @@ import dev.sasikanth.rss.reader.reader.ui.LocalOnImageClick
 import dev.sasikanth.rss.reader.reader.ui.LocalReaderScrollReporter
 import dev.sasikanth.rss.reader.translation.TranslationOutcome
 import dev.sasikanth.rss.reader.translation.translateToSpanish
+import dev.sasikanth.rss.reader.utils.ExternalLinks
 import dev.sasikanth.rss.reader.utils.FullscreenWebChromeClient
 import dev.sasikanth.rss.reader.utils.HoldToFastForward
 import dev.sasikanth.rss.reader.utils.MediaDownloads
@@ -263,7 +264,23 @@ private fun createReaderWebView(context: Context): WebView {
       object : WebViewClient() {
         override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
           val scheme = request.url.scheme
-          if (scheme != "http" && scheme != "https") return true
+          if (scheme != "http" && scheme != "https") {
+            // App links (intent://, x-app schemes) go to the installed app when the user tapped;
+            // the page's own fallback web address loads otherwise.
+            if (request.hasGesture() || tappedRecently()) {
+              ExternalLinks.openAppLink(context, request.url.toString())?.let(view::loadUrl)
+            }
+            return true
+          }
+          // Links to X, Instagram and the like open in their app when it's installed.
+          if (
+            request.isForMainFrame &&
+              (request.hasGesture() || tappedRecently()) &&
+              ExternalLinks.isAppSite(request.url.toString()) &&
+              ExternalLinks.openInNativeApp(context, request.url.toString())
+          ) {
+            return true
+          }
           // Error pages of anti ad-block scripts (they load when their ad server is blocked by
           // DNS and send the reader away from the article). Never followed.
           if (request.isForMainFrame && isAdBlockWallHost(request.url.host)) return true
