@@ -1813,7 +1813,12 @@ class RssRepository(
   fun hasUnreadPostsInSource(
     activeSourceIds: List<String>,
     postsAfter: Instant = Instant.DISTANT_PAST,
-  ): Flow<Boolean> {
+  ): Flow<Boolean> = unreadPostsCountInSource(activeSourceIds, postsAfter).map { it > 0 }
+
+  fun unreadPostsCountInSource(
+    activeSourceIds: List<String>,
+    postsAfter: Instant = Instant.DISTANT_PAST,
+  ): Flow<Long> {
     return postQueries
       .unreadPostsCountInSource(
         isSourceIdsEmpty = activeSourceIds.isEmpty(),
@@ -1822,7 +1827,6 @@ class RssRepository(
       )
       .asFlow()
       .mapToOne(dispatchersProvider.databaseRead)
-      .map { it > 0 }
   }
 
   fun unreadSinceLastSync(

@@ -70,12 +70,7 @@ fun UnreadBadge(unreadCount: Long, modifier: Modifier = Modifier) {
       shape = CircleShape,
       modifier = modifier,
     ) {
-      val badgeText =
-        if (unreadCount > BADGE_COUNT_TRIM_LIMIT) {
-          "+$BADGE_COUNT_TRIM_LIMIT"
-        } else {
-          unreadCount.toString()
-        }
+      val badgeText = formatUnreadCount(unreadCount)
 
       Box(contentAlignment = Alignment.Center) {
         Text(
@@ -87,3 +82,14 @@ fun UnreadBadge(unreadCount: Long, modifier: Modifier = Modifier) {
     }
   }
 }
+
+/**
+ * Bramante shows the real number of unread articles instead of trimming it at 99. Only very large
+ * counts are shortened (12.345 -> "12k") so the badge keeps a sensible width.
+ */
+internal fun formatUnreadCount(count: Long): String =
+  if (count > BADGE_COUNT_TRIM_LIMIT) {
+    "${count / 1000}k"
+  } else {
+    count.toString()
+  }

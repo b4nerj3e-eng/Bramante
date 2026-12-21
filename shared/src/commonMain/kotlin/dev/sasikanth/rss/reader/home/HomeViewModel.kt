@@ -482,6 +482,7 @@ class HomeViewModel(
         },
         combine(
           allPostsPager.hasUnreadPosts,
+          allPostsPager.unreadPostsCount,
           allPostsPager.unreadSinceLastSync,
           refreshPolicy.lastRefreshedAtFlow,
           ::HomeUnreadStatus,
@@ -498,6 +499,7 @@ class HomeViewModel(
             showPinnedSources = selectionFilters.showPinnedSources,
             markAsReadOn = selectionFilters.markAsReadOn,
             hasUnreadPosts = unreadStatus.hasUnreadPosts,
+            unreadPostsCount = unreadStatus.unreadPostsCount,
             unreadSinceLastSync = unreadStatus.unreadSinceLastSync,
             lastRefreshedAt = unreadStatus.lastRefreshedAt,
           )
@@ -723,6 +725,7 @@ private data class HomeSelectionFilters(
 
 private data class HomeUnreadStatus(
   val hasUnreadPosts: Boolean,
+  val unreadPostsCount: Long,
   val unreadSinceLastSync: UnreadSinceLastSync?,
   val lastRefreshedAt: LocalDateTime?,
 )

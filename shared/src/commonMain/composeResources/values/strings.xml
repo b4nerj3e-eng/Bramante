@@ -803,4 +803,5 @@
   <string name="settingsBackupExported">Saved, with preferences for %1$d feeds</string>
   <string name="settingsBackupImported">Restored, with preferences for %1$d feeds</string>
   <string name="settingsBackupFailed">Couldn't read or save the backup file</string>
+  <string name="appBarUnreadCount">%1$s unread</string>
 </resources>

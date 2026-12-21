@@ -184,6 +184,9 @@ class AllPostsPager(
   private val _hasUnreadPosts = MutableStateFlow(false)
   val hasUnreadPosts: StateFlow<Boolean> = _hasUnreadPosts.asStateFlow()
 
+  private val _unreadPostsCount = MutableStateFlow(0L)
+  val unreadPostsCount: StateFlow<Long> = _unreadPostsCount.asStateFlow()
+
   private val _unreadSinceLastSync = MutableStateFlow<UnreadSinceLastSync?>(null)
   val unreadSinceLastSync: StateFlow<UnreadSinceLastSync?> = _unreadSinceLastSync.asStateFlow()
 
@@ -236,12 +239,15 @@ class AllPostsPager(
   private fun observeHasUnreadPosts() {
     baseParameters
       .flatMapLatest { params ->
-        rssRepository.hasUnreadPostsInSource(
+        rssRepository.unreadPostsCountInSource(
           activeSourceIds = params.activeSourceIds,
           postsAfter = params.postsAfter,
         )
       }
-      .onEach { _hasUnreadPosts.value = it }
+      .onEach {
+        _unreadPostsCount.value = it
+        _hasUnreadPosts.value = it > 0
+      }
       .launchIn(coroutineScope)
   }
 

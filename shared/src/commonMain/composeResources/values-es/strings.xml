@@ -748,4 +748,5 @@
   <string name="settingsBackupExported">Guardado, con las preferencias de %1$d fuentes</string>
   <string name="settingsBackupImported">Restaurado, con las preferencias de %1$d fuentes</string>
   <string name="settingsBackupFailed">No se ha podido leer o guardar el archivo</string>
+  <string name="appBarUnreadCount">%1$s sin leer</string>
 </resources>

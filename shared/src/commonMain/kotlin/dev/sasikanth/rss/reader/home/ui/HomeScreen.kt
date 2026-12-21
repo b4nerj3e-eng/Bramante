@@ -738,6 +738,7 @@ private fun HomeContent(
             showPostsSortFilter = latestState.showPostsSortFilter,
             listState = postsListState,
             hasUnreadPosts = latestState.hasUnreadPosts,
+            unreadPostsCount = latestState.unreadPostsCount,
             confirmMarkAllAsRead = latestState.confirmMarkAllAsRead,
             showBackButton =
               !hasInlineNavigation && !isFoldablePaneLayout && latestState.activeSource != null,
