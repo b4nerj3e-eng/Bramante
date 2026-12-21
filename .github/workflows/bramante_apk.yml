@@ -50,6 +50,14 @@ jobs:
           ORG_GRADLE_PROJECT_VERSION_NAME: 0.1.${{ github.run_number }}
         run: ./gradlew --no-daemon :androidApp:assembleFossRelease -Ptwine.isFoss=true
 
+      - name: Show APK signature and version
+        run: |
+          BT=$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)
+          APK=$(ls androidApp/build/outputs/apk/foss/release/*.apk | head -1)
+          CERT=$("$BT/apksigner" verify --print-certs "$APK" | grep -m1 'SHA-256' | sed 's/.*: //')
+          VER=$("$BT/aapt2" dump badging "$APK" | head -1)
+          echo "::notice title=APK::cert=$CERT $VER"
+
       - name: Upload APK
         uses: actions/upload-artifact@v4
         with:
