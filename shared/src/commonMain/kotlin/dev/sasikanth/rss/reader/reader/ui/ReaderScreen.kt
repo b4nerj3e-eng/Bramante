@@ -1657,6 +1657,7 @@ private fun ReaderSettledActionsPanel(
           translation = translation,
           onTranslateClick = settledPageViewModel::toggleTranslation,
           isWebView = isWebView,
+          postLink = settledPost.link,
           onShareClick = {
             coroutineScope.launch {
               shareHandler.share(ReaderWebPages.currentUrl(settledPost.link))

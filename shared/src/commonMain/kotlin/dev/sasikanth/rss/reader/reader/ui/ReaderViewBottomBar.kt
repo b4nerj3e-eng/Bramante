@@ -438,13 +438,18 @@ internal fun ReaderActionPill(
         Spacer(Modifier.width(4.dp))
         readToggle()
         if (onTranslateClick != null && isWebView) {
-          // Translation only works on the RSS view; the button stays, dimmed, so the bar keeps
-          // its size.
+          // In the web view the page itself is translated in place.
+          val webTranslated = ReaderWebPages.translatedPages[postLink] == true
           PillIconButton(
-            label = stringResource(Res.string.readerTranslate),
+            label =
+              stringResource(
+                if (webTranslated) Res.string.readerShowOriginal else Res.string.readerTranslate
+              ),
             icon = TranslateIcon,
-            onClick = {},
-            contentColor = { colorScheme.onSurfaceVariant.copy(alpha = 0.3f) },
+            onClick = { ReaderWebPages.translatedPages[postLink] = !webTranslated },
+            contentColor = {
+              if (webTranslated) colorScheme.primary else colorScheme.onSurfaceVariant
+            },
           )
         }
         if (onTranslateClick != null && !isWebView) {
@@ -514,6 +519,7 @@ internal fun ReaderSideActionPill(
   onTranslateClick: (() -> Unit)? = null,
   isWebView: Boolean = false,
   onShareClick: (() -> Unit)? = null,
+  postLink: String? = null,
 ) {
   val colorScheme = selectedAppColorScheme ?: AppTheme.colorScheme
   Column(
@@ -556,12 +562,16 @@ internal fun ReaderSideActionPill(
         contentColor = { colorScheme.onSurfaceVariant },
       )
     }
-    if (onTranslateClick != null && isWebView) {
+    if (onTranslateClick != null && isWebView && postLink != null) {
+      val webTranslated = ReaderWebPages.translatedPages[postLink] == true
       SideIconButton(
-        label = stringResource(Res.string.readerTranslate),
+        label =
+          stringResource(
+            if (webTranslated) Res.string.readerShowOriginal else Res.string.readerTranslate
+          ),
         icon = TranslateIcon,
-        onClick = {},
-        contentColor = { colorScheme.onSurfaceVariant.copy(alpha = 0.3f) },
+        onClick = { ReaderWebPages.translatedPages[postLink] = !webTranslated },
+        contentColor = { if (webTranslated) colorScheme.primary else colorScheme.onSurfaceVariant },
       )
     }
     if (onTranslateClick != null && !isWebView) {

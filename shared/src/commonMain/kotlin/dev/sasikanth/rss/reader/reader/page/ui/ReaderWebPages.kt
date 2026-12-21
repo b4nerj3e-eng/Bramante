@@ -29,5 +29,8 @@ internal object ReaderWebPages {
   /** The colour at the top of the page, used for the band behind the reader's top bar. */
   val pageColors = mutableStateMapOf<String, Color>()
 
+  /** Articles whose web page the user asked to see translated to Spanish. */
+  val translatedPages = mutableStateMapOf<String, Boolean>()
+
   fun currentUrl(articleLink: String): String = currentUrls[articleLink] ?: articleLink
 }

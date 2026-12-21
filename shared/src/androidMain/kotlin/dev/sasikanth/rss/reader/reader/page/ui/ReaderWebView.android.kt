@@ -35,6 +35,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -51,11 +52,21 @@ import dev.sasikanth.rss.reader.network.networkBlockDetector
 import dev.sasikanth.rss.reader.reader.ui.ImageClickEvent
 import dev.sasikanth.rss.reader.reader.ui.LocalOnImageClick
 import dev.sasikanth.rss.reader.reader.ui.LocalReaderScrollReporter
+import dev.sasikanth.rss.reader.translation.TranslationOutcome
+import dev.sasikanth.rss.reader.translation.translateToSpanish
 import dev.sasikanth.rss.reader.utils.FullscreenWebChromeClient
 import dev.sasikanth.rss.reader.utils.HoldToFastForward
 import dev.sasikanth.rss.reader.utils.MediaDownloads
 import dev.sasikanth.rss.reader.utils.cancelTouch
+import kotlin.coroutines.resume
 import kotlin.math.abs
+import kotlinx.coroutines.suspendCancellableCoroutine
+import org.jetbrains.compose.resources.getString
+import org.json.JSONArray
+import twine.shared.generated.resources.Res
+import twine.shared.generated.resources.readerTranslationAlreadySpanish
+import twine.shared.generated.resources.readerTranslationFailed
+import twine.shared.generated.resources.readerTranslationUnsupported
 
 internal actual val isReaderWebViewSupported: Boolean = true
 
@@ -71,6 +82,7 @@ private class ReaderWebCallbacks {
   var onImageClick: (ImageClickEvent) -> Unit = {}
   var onHistoryChanged: (WebView) -> Unit = {}
   var onPageColor: (Int) -> Unit = {}
+  var onPageLoaded: () -> Unit = {}
 }
 
 private class ReaderWebViewTag(
@@ -132,6 +144,7 @@ internal actual fun ReaderWebView(
   val onImageClick = LocalOnImageClick.current
   var webViewRef by remember { mutableStateOf<WebView?>(null) }
   var canGoBack by remember { mutableStateOf(false) }
+  var pageLoads by remember { mutableIntStateOf(0) }
 
   SideEffect {
     webViewRef?.readerTag?.callbacks?.apply {
@@ -150,6 +163,19 @@ internal actual fun ReaderWebView(
         }
       }
       this.onPageColor = { argb -> ReaderWebPages.pageColors[url] = Color(argb) }
+      this.onPageLoaded = { pageLoads++ }
+    }
+  }
+
+  // Translation of the page in place, with the phone's own translator. It runs again after
+  // following a link while it's on, and puts the original text back when turned off.
+  val translateWanted = ReaderWebPages.translatedPages[url] == true
+  LaunchedEffect(webViewRef, translateWanted, pageLoads) {
+    val webView = webViewRef ?: return@LaunchedEffect
+    if (translateWanted) {
+      if (!translateWebPage(webView)) ReaderWebPages.translatedPages[url] = false
+    } else {
+      webView.evaluateJavascript(RESTORE_TRANSLATION_SCRIPT, null)
     }
   }
 
@@ -269,6 +295,7 @@ private fun createReaderWebView(context: Context): WebView {
           view.evaluateJavascript(MEDIA_POLICY_SCRIPT, null)
           view.evaluateJavascript(IMAGE_TAP_SCRIPT, null)
           reportPageColor(view)
+          callbacks.onPageLoaded()
         }
 
         private fun reportPageColor(view: WebView) {
@@ -570,6 +597,86 @@ private val PAGE_COLOR_SCRIPT =
   })();
   """
     .trimIndent()
+
+private const val TRANSLATION_CHUNK = 40
+
+/**
+ * Translates the text of the page shown, a chunk at a time from the top so the start of the page
+ * changes first. Returns false when nothing was translated (already Spanish, unknown language or
+ * the translator failed), after telling the user why.
+ */
+private suspend fun translateWebPage(webView: WebView): Boolean {
+  val raw = webView.evaluate(COLLECT_TEXT_SCRIPT) ?: return false
+  val texts =
+    try {
+      val array = JSONArray(raw)
+      List(array.length()) { array.getString(it) }
+    } catch (e: Exception) {
+      return false
+    }
+  if (texts.isEmpty()) return false
+  val sample = texts.take(TRANSLATION_CHUNK).joinToString(" ")
+  var start = 0
+  for (chunk in texts.chunked(TRANSLATION_CHUNK)) {
+    when (val outcome = translateToSpanish(texts = chunk, languageSample = sample)) {
+      is TranslationOutcome.Translated -> {
+        val translated = JSONArray(outcome.texts).toString()
+        webView.evaluateJavascript("($APPLY_TRANSLATION_FUNCTION)($start, $translated);", null)
+      }
+      TranslationOutcome.AlreadyInTargetLanguage -> {
+        webView.toast(getString(Res.string.readerTranslationAlreadySpanish))
+        return false
+      }
+      TranslationOutcome.UnsupportedLanguage -> {
+        webView.toast(getString(Res.string.readerTranslationUnsupported))
+        return false
+      }
+      TranslationOutcome.Unavailable,
+      is TranslationOutcome.Failed -> {
+        webView.toast(getString(Res.string.readerTranslationFailed))
+        return start > 0
+      }
+    }
+    start += chunk.size
+  }
+  return true
+}
+
+private fun WebView.toast(message: String) {
+  android.widget.Toast.makeText(context, message, android.widget.Toast.LENGTH_SHORT).show()
+}
+
+private suspend fun WebView.evaluate(script: String): String? =
+  suspendCancellableCoroutine { continuation ->
+    evaluateJavascript(script) { result -> if (continuation.isActive) continuation.resume(result) }
+  }
+
+private const val RESTORE_TRANSLATION_FUNCTION =
+  "function(){var st=window.__bramanteTr;if(!st)return;" +
+    "for(var i=0;i<st.nodes.length;i++){st.nodes[i].nodeValue=st.orig[i];}" +
+    "window.__bramanteTr=null;}"
+
+private const val RESTORE_TRANSLATION_SCRIPT = "($RESTORE_TRANSLATION_FUNCTION)();"
+
+// Text of the page in reading order, leaving out scripts, code and form fields. The nodes are kept
+// with their original text so the translation can be put in place and undone.
+private const val COLLECT_TEXT_SCRIPT =
+  "(function(){($RESTORE_TRANSLATION_FUNCTION)();" +
+    "if(!document.body)return [];" +
+    "var skip=/^(SCRIPT|STYLE|NOSCRIPT|CODE|PRE|TEXTAREA|SVG)$/i;" +
+    "var w=document.createTreeWalker(document.body,NodeFilter.SHOW_TEXT,{acceptNode:function(n){" +
+    "var t=n.nodeValue;if(!t||!/[A-Za-z\u00C0-\u024F]{2}/.test(t))return 2;" +
+    "for(var p=n.parentElement;p;p=p.parentElement){if(skip.test(p.tagName))return 2;}" +
+    "return 1;}});" +
+    "var nodes=[],texts=[];" +
+    "while(w.nextNode()&&nodes.length<3000){nodes.push(w.currentNode);texts.push(w.currentNode.nodeValue.trim());}" +
+    "window.__bramanteTr={nodes:nodes,orig:nodes.map(function(n){return n.nodeValue;})};" +
+    "return texts;})();"
+
+private const val APPLY_TRANSLATION_FUNCTION =
+  "function(start,arr){var st=window.__bramanteTr;if(!st)return;" +
+    "for(var i=0;i<arr.length;i++){var n=st.nodes[start+i];if(!n)continue;" +
+    "var o=st.orig[start+i];n.nodeValue=o.match(/^\\s*/)[0]+arr[i]+o.match(/\\s*$/)[0];}}"
 
 private const val NATIVE_TOUCH_SCRIPT = "window.__bramanteNativeTouch = Date.now();"
 
