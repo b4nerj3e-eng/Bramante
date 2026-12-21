@@ -97,6 +97,12 @@ sealed interface SettingsEvent {
 
   data class ToggleOfflineWifiOnly(val value: Boolean) : SettingsEvent
 
+  data class ToggleVpnAssist(val value: Boolean) : SettingsEvent
+
+  data class UpdateVpnTunnel(val value: String) : SettingsEvent
+
+  data class UpdateVpnDisconnectHours(val value: Int) : SettingsEvent
+
   data object RefreshImageCacheSize : SettingsEvent
 
   data object ClearImageCache : SettingsEvent

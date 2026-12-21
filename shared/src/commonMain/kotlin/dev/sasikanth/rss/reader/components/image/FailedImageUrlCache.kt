@@ -19,6 +19,8 @@ package dev.sasikanth.rss.reader.components.image
 
 import androidx.collection.lruCache
 import coil3.network.HttpException
+import dev.sasikanth.rss.reader.network.NetworkBlockDetector
+import dev.sasikanth.rss.reader.network.networkBlockDetector
 
 internal object FailedImageUrlCache {
 
@@ -30,6 +32,11 @@ internal object FailedImageUrlCache {
   fun hasFailed(url: String): Boolean = cache[url] != null
 
   fun markFailed(url: String, throwable: Throwable) {
+    networkBlockDetector.onLoadFailed(
+      url = url,
+      isMainFrame = false,
+      kind = NetworkBlockDetector.kindOf(throwable),
+    )
     if (isPermanentImageFailure(throwable)) {
       cache.put(url, Unit)
     }

@@ -750,4 +750,25 @@
   <string name="settingsBackupFailed">No se ha podido leer o guardar el archivo</string>
   <string name="appBarUnreadCount">%1$s sin leer</string>
   <string name="mediaMenuDownloadVideo">Descargar vídeo</string>
+  <string name="vpnConnectTitle">¿Conectar la VPN?</string>
+  <string name="vpnConnectMessage">Están fallando varias páginas o imágenes como cuando el operador bloquea webs (¿hay fútbol?). ¿Activar el túnel de WireGuard «%1$s»? Si con él cargan, se queda conectado.</string>
+  <string name="vpnConnect">Conectar</string>
+  <string name="vpnNotNow">Ahora no</string>
+  <string name="vpnDisconnectTitle">¿Desconectar la VPN?</string>
+  <string name="vpnDisconnectMessage">El túnel «%1$s» lleva %2$s h activo. ¿Desactivarlo? Si vuelven los bloqueos, Bramante te volverá a preguntar.</string>
+  <string name="vpnDisconnect">Desconectar</string>
+  <string name="vpnLater">Más tarde</string>
+  <string name="vpnConnected">VPN conectada</string>
+  <string name="vpnConnectFailed">El túnel no se ha activado. En WireGuard, activa Ajustes › Permitir apps de control remoto y revisa el nombre del túnel.</string>
+  <string name="vpnPermissionDenied">Sin permiso para controlar WireGuard, Bramante no puede activar el túnel</string>
+  <string name="vpnWireGuardMissing">WireGuard no está instalado</string>
+  <string name="settingsHeaderVpn">Webs bloqueadas (VPN)</string>
+  <string name="settingsVpnAssistTitle">Proponer la VPN si hay bloqueos</string>
+  <string name="settingsVpnAssistSubtitle">Cuando fallen páginas e imágenes como en los bloqueos del fútbol, pregunta si activar un túnel de WireGuard y, más tarde, si desactivarlo</string>
+  <string name="settingsVpnTunnelTitle">Túnel de WireGuard</string>
+  <string name="settingsVpnTunnelEmpty">Sin elegir. Usa el nombre exacto que aparece en WireGuard</string>
+  <string name="settingsVpnTunnelChange">Cambiar</string>
+  <string name="settingsVpnDisconnectTitle">Proponer desconectar tras</string>
+  <string name="settingsVpnDisconnectSubtitle">%1$s h con el túnel activo</string>
+  <string name="buttonSave">Guardar</string>
 </resources>

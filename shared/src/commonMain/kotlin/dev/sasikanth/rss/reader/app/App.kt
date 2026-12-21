@@ -115,6 +115,7 @@ import dev.sasikanth.rss.reader.main.ui.MainDestination
 import dev.sasikanth.rss.reader.main.ui.NavigationDrawerContent
 import dev.sasikanth.rss.reader.media.AudioPlayer
 import dev.sasikanth.rss.reader.miniflux.MinifluxLoginViewModel
+import dev.sasikanth.rss.reader.network.VpnAssistHost
 import dev.sasikanth.rss.reader.onboarding.OnboardingPlansViewModel
 import dev.sasikanth.rss.reader.onboarding.OnboardingViewModel
 import dev.sasikanth.rss.reader.opmlimport.OpmlImportViewModel
@@ -1334,6 +1335,8 @@ fun App(
           onDismiss = appViewModel::onChangelogDismissed,
         )
       }
+
+      VpnAssistHost()
     }
   }
 }

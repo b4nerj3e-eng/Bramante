@@ -265,6 +265,21 @@ class SettingsViewModel(
       .onEach { postListStyle -> _state.update { it.copy(postListStyle = postListStyle) } }
       .launchIn(viewModelScope)
 
+    combine(
+        settingsRepository.vpnAssist,
+        settingsRepository.vpnTunnel,
+        settingsRepository.vpnDisconnectHours,
+      ) { vpnAssist, vpnTunnel, vpnDisconnectHours ->
+        _state.update {
+          it.copy(
+            vpnAssist = vpnAssist,
+            vpnTunnel = vpnTunnel,
+            vpnDisconnectHours = vpnDisconnectHours,
+          )
+        }
+      }
+      .launchIn(viewModelScope)
+
     combine(settingsRepository.offlineImages, settingsRepository.offlineWifiOnly) {
         offlineImages,
         offlineWifiOnly ->
@@ -368,6 +383,12 @@ class SettingsViewModel(
         viewModelScope.launch { settingsRepository.toggleOfflineImages(event.value) }
       is SettingsEvent.ToggleOfflineWifiOnly ->
         viewModelScope.launch { settingsRepository.toggleOfflineWifiOnly(event.value) }
+      is SettingsEvent.ToggleVpnAssist ->
+        viewModelScope.launch { settingsRepository.toggleVpnAssist(event.value) }
+      is SettingsEvent.UpdateVpnTunnel ->
+        viewModelScope.launch { settingsRepository.updateVpnTunnel(event.value) }
+      is SettingsEvent.UpdateVpnDisconnectHours ->
+        viewModelScope.launch { settingsRepository.updateVpnDisconnectHours(event.value) }
       SettingsEvent.RefreshImageCacheSize -> refreshImageCacheSize()
       SettingsEvent.ClearImageCache -> clearImageCache()
       SettingsEvent.ExportSettingsBackup ->

@@ -27,6 +27,7 @@ import android.view.ViewConfiguration
 import android.view.ViewGroup
 import android.webkit.CookieManager
 import android.webkit.JavascriptInterface
+import android.webkit.WebResourceError
 import android.webkit.WebResourceRequest
 import android.webkit.WebView
 import android.webkit.WebViewClient
@@ -44,6 +45,8 @@ import androidx.compose.ui.viewinterop.AndroidView
 import androidx.navigationevent.NavigationEventInfo
 import androidx.navigationevent.compose.NavigationBackHandler
 import androidx.navigationevent.compose.rememberNavigationEventState
+import dev.sasikanth.rss.reader.network.NetworkErrorKind
+import dev.sasikanth.rss.reader.network.networkBlockDetector
 import dev.sasikanth.rss.reader.reader.ui.ImageClickEvent
 import dev.sasikanth.rss.reader.reader.ui.LocalOnImageClick
 import dev.sasikanth.rss.reader.reader.ui.LocalReaderScrollReporter
@@ -265,6 +268,25 @@ private fun createReaderWebView(context: Context): WebView {
 
         override fun doUpdateVisitedHistory(view: WebView, url: String?, isReload: Boolean) {
           callbacks.onHistoryChanged(view)
+        }
+
+        override fun onReceivedError(
+          view: WebView,
+          request: WebResourceRequest,
+          error: WebResourceError,
+        ) {
+          val kind =
+            when (error.errorCode) {
+              ERROR_TIMEOUT -> NetworkErrorKind.Timeout
+              ERROR_CONNECT -> NetworkErrorKind.Connection
+              ERROR_FAILED_SSL_HANDSHAKE -> NetworkErrorKind.Tls
+              else -> NetworkErrorKind.Other
+            }
+          networkBlockDetector.onLoadFailed(
+            url = request.url.toString(),
+            isMainFrame = request.isForMainFrame,
+            kind = kind,
+          )
         }
       }
 

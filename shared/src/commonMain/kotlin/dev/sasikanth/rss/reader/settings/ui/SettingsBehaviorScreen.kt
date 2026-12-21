@@ -27,8 +27,10 @@ import androidx.compose.foundation.layout.calculateStartPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Snackbar
 import androidx.compose.material3.SnackbarHost
@@ -83,6 +85,8 @@ import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.launch
 import org.jetbrains.compose.resources.stringResource
 import twine.shared.generated.resources.Res
+import twine.shared.generated.resources.buttonCancel
+import twine.shared.generated.resources.buttonSave
 import twine.shared.generated.resources.settingsAlwaysFetchSourceArticleSubtitle
 import twine.shared.generated.resources.settingsAlwaysFetchSourceArticleTitle
 import twine.shared.generated.resources.settingsBackupExportSubtitle
@@ -107,6 +111,7 @@ import twine.shared.generated.resources.settingsHeaderGesturesAndMedia
 import twine.shared.generated.resources.settingsHeaderOffline
 import twine.shared.generated.resources.settingsHeaderReadingAndBrowsing
 import twine.shared.generated.resources.settingsHeaderSettingsBackup
+import twine.shared.generated.resources.settingsHeaderVpn
 import twine.shared.generated.resources.settingsImageCacheClear
 import twine.shared.generated.resources.settingsImageCacheSubtitle
 import twine.shared.generated.resources.settingsImageCacheTitle
@@ -119,6 +124,13 @@ import twine.shared.generated.resources.settingsOfflineWifiOnlyTitle
 import twine.shared.generated.resources.settingsShowReaderViewSubtitle
 import twine.shared.generated.resources.settingsShowReaderViewTitle
 import twine.shared.generated.resources.settingsUpgradeToPremium
+import twine.shared.generated.resources.settingsVpnAssistSubtitle
+import twine.shared.generated.resources.settingsVpnAssistTitle
+import twine.shared.generated.resources.settingsVpnDisconnectSubtitle
+import twine.shared.generated.resources.settingsVpnDisconnectTitle
+import twine.shared.generated.resources.settingsVpnTunnelChange
+import twine.shared.generated.resources.settingsVpnTunnelEmpty
+import twine.shared.generated.resources.settingsVpnTunnelTitle
 
 @Composable
 internal fun SettingsBehaviorScreen(
@@ -333,6 +345,64 @@ private fun SettingsBehaviorContent(
           )
         }
 
+        item { SubHeader(text = stringResource(Res.string.settingsHeaderVpn)) }
+
+        item {
+          SettingsSwitchItem(
+            title = stringResource(Res.string.settingsVpnAssistTitle),
+            subtitle = stringResource(Res.string.settingsVpnAssistSubtitle),
+            checked = state.vpnAssist,
+            onValueChanged = { newValue -> dispatch(SettingsEvent.ToggleVpnAssist(newValue)) },
+          )
+        }
+
+        if (state.vpnAssist) {
+          item {
+            var showTunnelDialog by remember { mutableStateOf(false) }
+            SettingItem(
+              title = stringResource(Res.string.settingsVpnTunnelTitle),
+              subtitle =
+                state.vpnTunnel.ifBlank { stringResource(Res.string.settingsVpnTunnelEmpty) },
+              action = {
+                TextButton(onClick = { showTunnelDialog = true }) {
+                  Text(stringResource(Res.string.settingsVpnTunnelChange))
+                }
+              },
+              onClick = { showTunnelDialog = true },
+            )
+            if (showTunnelDialog) {
+              VpnTunnelDialog(
+                initialName = state.vpnTunnel,
+                onDismiss = { showTunnelDialog = false },
+                onSave = { name ->
+                  dispatch(SettingsEvent.UpdateVpnTunnel(name))
+                  showTunnelDialog = false
+                },
+              )
+            }
+          }
+
+          item {
+            val nextHours = state.vpnDisconnectHours % 4 + 1
+            SettingItem(
+              title = stringResource(Res.string.settingsVpnDisconnectTitle),
+              subtitle =
+                stringResource(
+                  Res.string.settingsVpnDisconnectSubtitle,
+                  state.vpnDisconnectHours.toString(),
+                ),
+              action = {
+                TextButton(
+                  onClick = { dispatch(SettingsEvent.UpdateVpnDisconnectHours(nextHours)) }
+                ) {
+                  Text("${state.vpnDisconnectHours} h")
+                }
+              },
+              onClick = { dispatch(SettingsEvent.UpdateVpnDisconnectHours(nextHours)) },
+            )
+          }
+        }
+
         item { SubHeader(text = stringResource(Res.string.settingsHeaderOffline)) }
 
         item {
@@ -490,4 +560,27 @@ private fun formatByteSize(bytes: Long): String {
   } else {
     "${megabytes.toLong()} MB"
   }
+}
+
+@Composable
+private fun VpnTunnelDialog(initialName: String, onDismiss: () -> Unit, onSave: (String) -> Unit) {
+  var name by remember { mutableStateOf(initialName) }
+  AlertDialog(
+    onDismissRequest = onDismiss,
+    title = { Text(stringResource(Res.string.settingsVpnTunnelTitle)) },
+    text = {
+      OutlinedTextField(
+        value = name,
+        onValueChange = { name = it },
+        singleLine = true,
+        placeholder = { Text("wg0") },
+      )
+    },
+    confirmButton = {
+      TextButton(onClick = { onSave(name) }) { Text(stringResource(Res.string.buttonSave)) }
+    },
+    dismissButton = {
+      TextButton(onClick = onDismiss) { Text(stringResource(Res.string.buttonCancel)) }
+    },
+  )
 }

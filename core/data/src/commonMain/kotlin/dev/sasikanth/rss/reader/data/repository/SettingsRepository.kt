@@ -90,6 +90,9 @@ class SettingsRepository(
   private val listFeedColorBarKey = booleanPreferencesKey("bramante_list_feed_color_bar")
   private val listDaySeparatorsKey = booleanPreferencesKey("bramante_list_day_separators")
   private val readerBarPositionKey = stringPreferencesKey("bramante_reader_bar_position")
+  private val vpnAssistKey = booleanPreferencesKey("bramante_vpn_assist")
+  private val vpnTunnelKey = stringPreferencesKey("bramante_vpn_tunnel")
+  private val vpnDisconnectHoursKey = intPreferencesKey("bramante_vpn_disconnect_hours")
   private val enableNotificationsKey = booleanPreferencesKey("enable_notifications")
   private val groupByFeedNotificationsKey = booleanPreferencesKey("group_by_feed_notifications")
   private val downloadFullContentKey = booleanPreferencesKey("download_full_content")
@@ -253,6 +256,29 @@ class SettingsRepository(
     dataStore.data
       .map { preferences -> preferences[blockImagesKey] ?: false }
       .distinctUntilChanged()
+
+  val vpnAssist: Flow<Boolean> =
+    dataStore.data.map { preferences -> preferences[vpnAssistKey] ?: false }.distinctUntilChanged()
+
+  val vpnTunnel: Flow<String> =
+    dataStore.data.map { preferences -> preferences[vpnTunnelKey] ?: "" }.distinctUntilChanged()
+
+  val vpnDisconnectHours: Flow<Int> =
+    dataStore.data
+      .map { preferences -> preferences[vpnDisconnectHoursKey] ?: 2 }
+      .distinctUntilChanged()
+
+  suspend fun toggleVpnAssist(value: Boolean) {
+    dataStore.edit { preferences -> preferences[vpnAssistKey] = value }
+  }
+
+  suspend fun updateVpnTunnel(value: String) {
+    dataStore.edit { preferences -> preferences[vpnTunnelKey] = value.trim() }
+  }
+
+  suspend fun updateVpnDisconnectHours(value: Int) {
+    dataStore.edit { preferences -> preferences[vpnDisconnectHoursKey] = value }
+  }
 
   val doubleTapWebView: Flow<Boolean> =
     dataStore.data
