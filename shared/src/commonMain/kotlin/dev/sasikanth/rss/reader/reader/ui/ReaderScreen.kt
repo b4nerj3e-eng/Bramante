@@ -317,8 +317,6 @@ internal fun ReaderScreen(
         if (barVisibility.isVisible || state.panelContent != ReaderPanelContent.Actions) 0f else 1f,
       label = "readerTopBarHiddenFraction",
     )
-  val topBarHiddenFractionProvider =
-    remember(topBarHiddenFraction) { { topBarHiddenFraction.value } }
   val pagerHapticFeedback = LocalHapticFeedback.current
   val isPagerDragged by pagerState.interactionSource.collectIsDraggedAsState()
   LaunchedEffect(pagerState, pagerHapticFeedback) {
@@ -1215,7 +1213,6 @@ internal fun ReaderScreen(
                       CompositionLocalProvider(
                         LocalViewConfiguration provides baseViewConfiguration,
                         LocalReaderScrollReporter provides barVisibility::onContentScroll,
-                        LocalReaderTopBarHiddenFraction provides topBarHiddenFractionProvider,
                       ) {
                         val readerPost =
                           if (page in 0 until posts.itemCount) {

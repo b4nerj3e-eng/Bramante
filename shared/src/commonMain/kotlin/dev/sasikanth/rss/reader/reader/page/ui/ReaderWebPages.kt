@@ -18,7 +18,6 @@
 package dev.sasikanth.rss.reader.reader.page.ui
 
 import androidx.compose.runtime.mutableStateMapOf
-import androidx.compose.runtime.mutableStateOf
 
 /** What the in-app web view is showing for each article, keyed by the article's link. */
 internal object ReaderWebPages {
@@ -27,11 +26,4 @@ internal object ReaderWebPages {
   val currentUrls = mutableStateMapOf<String, String>()
 
   fun currentUrl(articleLink: String): String = currentUrls[articleLink] ?: articleLink
-
-  /**
-   * Whether a finger is on the web view. The page only follows the top bar while it isn't: moving
-   * it under the finger would make the web view scroll by the same amount, which would toggle the
-   * bars again and loop.
-   */
-  val isTouching = mutableStateOf(false)
 }

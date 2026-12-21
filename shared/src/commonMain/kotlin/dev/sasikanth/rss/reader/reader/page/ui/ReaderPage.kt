@@ -17,8 +17,6 @@
 
 package dev.sasikanth.rss.reader.reader.page.ui
 
-import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.core.tween
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.WindowInsets
@@ -46,13 +44,11 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
-import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ColorProducer
-import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
@@ -110,7 +106,6 @@ import dev.sasikanth.rss.reader.reader.page.ReaderPreferences
 import dev.sasikanth.rss.reader.reader.page.ReaderProcessingProgress
 import dev.sasikanth.rss.reader.reader.ui.ImageClickEvent
 import dev.sasikanth.rss.reader.reader.ui.LocalOnImageClick
-import dev.sasikanth.rss.reader.reader.ui.LocalReaderTopBarHiddenFraction
 import dev.sasikanth.rss.reader.reader.ui.READER_BACKDROP_SCROLL_FADE_DISTANCE
 import dev.sasikanth.rss.reader.ui.AppTheme
 import dev.sasikanth.rss.reader.ui.LocalImageSharedElementScopeKey
@@ -118,11 +113,8 @@ import dev.sasikanth.rss.reader.ui.PostSharedElementScope
 import dev.sasikanth.rss.reader.ui.verticalAlphaEdgeFade
 import dev.sasikanth.rss.reader.utils.LocalAmoledSetting
 import dev.sasikanth.rss.reader.utils.LocalBlockImage
-import kotlin.math.abs
 import kotlin.time.Instant
 import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.flow.collectLatest
-import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.launch
 import org.intellij.markdown.MarkdownElementTypes
 import org.intellij.markdown.ast.ASTNode
@@ -230,33 +222,19 @@ internal fun ReaderPage(
     Box(modifier = modifier.clipToBounds()) {
       when (contentType) {
         ReaderContentType.Article if showWebView && isOnline -> {
-          // The page starts below the status bar and is pushed down by the top bar's height only
-          // while that bar is shown, so it follows the bar as it slides away on scroll.
-          val topPadding = contentPaddingValues.calculateTopPadding()
+          // The page sits right below the status bar and the top bar floats over it, like the
+          // bottom one: moving the page with the bar would shift it under the finger and fight the
+          // scroll.
           val statusBarPadding =
-            WindowInsets.statusBars.asPaddingValues().calculateTopPadding().coerceAtMost(topPadding)
-          val topBarHiddenFraction = LocalReaderTopBarHiddenFraction.current
-          val pageHiddenFraction = remember { Animatable(topBarHiddenFraction()) }
-          LaunchedEffect(pageHiddenFraction) {
-            snapshotFlow { if (ReaderWebPages.isTouching.value) null else topBarHiddenFraction() }
-              .filterNotNull()
-              .collectLatest { target ->
-                if (abs(target - pageHiddenFraction.value) > 0.2f) {
-                  pageHiddenFraction.animateTo(target, tween(durationMillis = 220))
-                } else {
-                  pageHiddenFraction.snapTo(target)
-                }
-              }
-          }
+            WindowInsets.statusBars
+              .asPaddingValues()
+              .calculateTopPadding()
+              .coerceAtMost(contentPaddingValues.calculateTopPadding())
           ReaderWebView(
             url = readerPost.link,
             onDoubleTap = pageViewModel::toggleWebView,
             active = pagerState.settledPage == page,
-            modifier =
-              Modifier.fillMaxSize().padding(top = statusBarPadding).graphicsLayer {
-                translationY =
-                  (topPadding - statusBarPadding).toPx() * (1f - pageHiddenFraction.value)
-              },
+            modifier = Modifier.fillMaxSize().padding(top = statusBarPadding),
           )
         }
         ReaderContentType.Article -> {

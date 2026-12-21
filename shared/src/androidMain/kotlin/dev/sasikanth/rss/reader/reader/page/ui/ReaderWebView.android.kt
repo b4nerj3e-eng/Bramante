@@ -363,11 +363,6 @@ private fun createReaderWebView(context: Context): WebView {
       callbacks.scrollReporter((scrollY - oldScrollY).toFloat())
     }
     setOnTouchListener { view, event ->
-      when (event.actionMasked) {
-        MotionEvent.ACTION_DOWN -> ReaderWebPages.isTouching.value = true
-        MotionEvent.ACTION_UP,
-        MotionEvent.ACTION_CANCEL -> ReaderWebPages.isTouching.value = false
-      }
       if (holdToFastForward.onTouchEvent(event)) {
         cancelTouch(view, event)
         return@setOnTouchListener true

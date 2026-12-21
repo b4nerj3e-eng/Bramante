@@ -89,9 +89,6 @@ internal class ReaderBarVisibility(private val thresholdPx: Float) {
 
 internal val LocalReaderScrollReporter = staticCompositionLocalOf<(Float) -> Unit> { {} }
 
-/** How far the reader's top bar has slid away, from 0 (shown) to 1 (hidden). */
-internal val LocalReaderTopBarHiddenFraction = staticCompositionLocalOf<() -> Float> { { 0f } }
-
 /** Scales down fling velocity so a quick flick needs more intent to change the article. */
 @OptIn(ExperimentalFoundationApi::class)
 internal class DampedFlingBehavior(
