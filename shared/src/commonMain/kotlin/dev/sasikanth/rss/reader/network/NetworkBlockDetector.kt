@@ -37,11 +37,17 @@ enum class VpnPrompt {
   Disconnect,
 }
 
+/** Failures that look like a block, waiting to be checked against hayahora.futbol's list. */
+data class BlockCheck(val hosts: List<String>, val mainFrameFailed: Boolean)
+
 /**
  * Watches for the failures that ISP blocks leave behind (during football matches in Spain whole IP
- * ranges stop answering: connections time out, are reset or fail the TLS handshake) and asks
- * whether to turn on a WireGuard tunnel. Once the app turned it on, it later asks whether to turn
- * it off again. Nothing is ever switched without the user's answer.
+ * ranges stop answering: connections time out, are reset or fail the TLS handshake). Failures alone
+ * aren't proof (a DNS ad blocker makes many hosts fail too), so they are only a [BlockCheck]: the
+ * platform then looks the failed hosts up in the list of IPs that hayahora.futbol currently sees
+ * blocked, and only a match asks whether to turn on a WireGuard tunnel. Once the app turned it on,
+ * it asks whether to turn it off when that list is empty again (or after the configured time).
+ * Nothing is ever switched without the user's answer.
  */
 class NetworkBlockDetector(
   private val now: () -> Long = { Clock.System.now().toEpochMilliseconds() }
@@ -51,11 +57,18 @@ class NetworkBlockDetector(
 
   private val failures = ArrayDeque<Failure>()
   private var lastConnectPromptAt: Long? = null
+  private var lastCheckAt: Long? = null
   private var connectedByAppAt: Long? = null
   private var disconnectSnoozedUntil = 0L
 
   private val _prompt = MutableStateFlow<VpnPrompt?>(null)
   val prompt: StateFlow<VpnPrompt?> = _prompt.asStateFlow()
+
+  private val _pendingCheck = MutableStateFlow<BlockCheck?>(null)
+  val pendingCheck: StateFlow<BlockCheck?> = _pendingCheck.asStateFlow()
+
+  val isConnectedByApp: Boolean
+    get() = connectedByAppAt != null
 
   var enabled: Boolean = false
     private set
@@ -81,7 +94,7 @@ class NetworkBlockDetector(
 
   fun onLoadFailed(url: String, isMainFrame: Boolean, kind: NetworkErrorKind) {
     if (!enabled || tunnelName.isBlank() || kind == NetworkErrorKind.Other) return
-    if (_prompt.value != null || isVpnActive()) return
+    if (_prompt.value != null || _pendingCheck.value != null || isVpnActive()) return
     val time = now()
     val host = hostOf(url) ?: return
     failures.addLast(Failure(host, time))
@@ -90,17 +103,49 @@ class NetworkBlockDetector(
     }
     if (failures.size > MAX_FAILURES) failures.removeFirst()
 
-    val distinctHosts = failures.distinctBy { it.host }.size
-    val looksBlocked = isMainFrame || distinctHosts >= MIN_FAILED_HOSTS
+    val hosts = failures.map { it.host }.distinct()
+    val looksBlocked = isMainFrame || hosts.size >= MIN_FAILED_HOSTS
     val lastPrompt = lastConnectPromptAt
-    if (looksBlocked && (lastPrompt == null || time - lastPrompt > PROMPT_COOLDOWN_MILLIS)) {
-      lastConnectPromptAt = time
+    val lastCheck = lastCheckAt
+    if (
+      looksBlocked &&
+        (lastPrompt == null || time - lastPrompt > PROMPT_COOLDOWN_MILLIS) &&
+        (lastCheck == null || time - lastCheck > CHECK_COOLDOWN_MILLIS)
+    ) {
+      lastCheckAt = time
+      _pendingCheck.value = BlockCheck(hosts = hosts.takeLast(MAX_CHECKED_HOSTS), isMainFrame)
+    }
+  }
+
+  /**
+   * Settles a [BlockCheck]. [blockedIps] is hayahora.futbol's current list, or null when it
+   * couldn't be fetched; [resolve] gives the IPs a host name points to.
+   */
+  suspend fun confirm(
+    check: BlockCheck,
+    blockedIps: Set<String>?,
+    resolve: suspend (String) -> List<String>,
+  ) {
+    if (_pendingCheck.value == check) _pendingCheck.value = null
+    if (!enabled || isVpnActive() || _prompt.value != null) return
+    val blocked =
+      when {
+        blockedIps == null -> check.mainFrameFailed
+        blockedIps.isEmpty() -> false
+        else -> check.hosts.any { host -> resolve(host).any { it in blockedIps } }
+      }
+    if (blocked) {
+      lastConnectPromptAt = now()
+      failures.clear()
       _prompt.value = VpnPrompt.Connect
     }
   }
 
-  /** Called every so often while the app is open, to suggest turning the tunnel off. */
-  fun checkDisconnect() {
+  /**
+   * Called every so often while the app is open, to suggest turning the tunnel off. [blockedIps] is
+   * hayahora.futbol's current list when it could be fetched.
+   */
+  fun checkDisconnect(blockedIps: Set<String>? = null) {
     val connectedAt = connectedByAppAt ?: return
     if (!isVpnActive()) {
       connectedByAppAt = null
@@ -108,10 +153,13 @@ class NetworkBlockDetector(
       return
     }
     val time = now()
+    val connectedFor = time - connectedAt
+    val blocksAreOver = blockedIps != null && blockedIps.isEmpty()
     if (
       _prompt.value == null &&
-        time - connectedAt >= disconnectAfterHours.hours.inWholeMilliseconds &&
-        time >= disconnectSnoozedUntil
+        time >= disconnectSnoozedUntil &&
+        ((blocksAreOver && connectedFor >= MIN_CONNECTED_MILLIS) ||
+          connectedFor >= disconnectAfterHours.hours.inWholeMilliseconds)
     ) {
       _prompt.value = VpnPrompt.Disconnect
     }
@@ -149,6 +197,9 @@ class NetworkBlockDetector(
     private val FAILURE_WINDOW_MILLIS: Long = 60.seconds.inWholeMilliseconds
     private val PROMPT_COOLDOWN_MILLIS: Long = 30.minutes.inWholeMilliseconds
     private val DISCONNECT_SNOOZE_MILLIS: Long = 30.minutes.inWholeMilliseconds
+    private val CHECK_COOLDOWN_MILLIS: Long = 3.minutes.inWholeMilliseconds
+    private val MIN_CONNECTED_MILLIS: Long = 15.minutes.inWholeMilliseconds
+    private const val MAX_CHECKED_HOSTS = 6
     private const val MIN_FAILED_HOSTS = 3
     private const val MAX_FAILURES = 50
 

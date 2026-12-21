@@ -806,11 +806,11 @@
   <string name="appBarUnreadCount">%1$s unread</string>
   <string name="mediaMenuDownloadVideo">Download video</string>
   <string name="vpnConnectTitle">Connect the VPN?</string>
-  <string name="vpnConnectMessage">Several pages or images are failing the way ISP blocks do (is there football on?). Turn on the WireGuard tunnel “%1$s”? If pages load with it, it stays on.</string>
+  <string name="vpnConnectMessage">Sites you were reading are on the list of IPs blocked right now (hayahora.futbol). Turn on the WireGuard tunnel “%1$s”? If pages load with it, it stays on.</string>
   <string name="vpnConnect">Connect</string>
   <string name="vpnNotNow">Not now</string>
   <string name="vpnDisconnectTitle">Disconnect the VPN?</string>
-  <string name="vpnDisconnectMessage">The tunnel “%1$s” has been on for %2$s h. Turn it off? If blocks come back, Bramante will ask again.</string>
+  <string name="vpnDisconnectMessage">The blocks seem to be over (or the tunnel “%1$s” has been on for %2$s h). Turn it off? If blocks come back, Bramante will ask again.</string>
   <string name="vpnDisconnect">Disconnect</string>
   <string name="vpnLater">Later</string>
   <string name="vpnConnected">VPN connected</string>
@@ -819,11 +819,11 @@
   <string name="vpnWireGuardMissing">WireGuard isn't installed</string>
   <string name="settingsHeaderVpn">Blocked websites (VPN)</string>
   <string name="settingsVpnAssistTitle">Offer the VPN when sites are blocked</string>
-  <string name="settingsVpnAssistSubtitle">When pages and images fail like during football blocks, ask whether to turn on a WireGuard tunnel, and later whether to turn it off</string>
+  <string name="settingsVpnAssistSubtitle">When pages and images fail like during football blocks and hayahora.futbol confirms that their sites are blocked, ask whether to turn on a WireGuard tunnel. When the blocks end, ask whether to turn it off</string>
   <string name="settingsVpnTunnelTitle">WireGuard tunnel</string>
   <string name="settingsVpnTunnelEmpty">Not set. Use the exact name shown in WireGuard</string>
   <string name="settingsVpnTunnelChange">Change</string>
-  <string name="settingsVpnDisconnectTitle">Offer to disconnect after</string>
+  <string name="settingsVpnDisconnectTitle">Offer to disconnect at the latest after</string>
   <string name="settingsVpnDisconnectSubtitle">%1$s h with the tunnel on</string>
   <string name="buttonSave">Save</string>
 </resources>

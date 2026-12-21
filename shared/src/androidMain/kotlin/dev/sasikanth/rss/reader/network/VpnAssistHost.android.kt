@@ -22,6 +22,7 @@ import android.content.Intent
 import android.content.pm.PackageManager
 import android.net.ConnectivityManager
 import android.net.NetworkCapabilities
+import android.os.SystemClock
 import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -35,11 +36,16 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.platform.LocalContext
 import androidx.core.content.ContextCompat
+import java.net.HttpURLConnection
+import java.net.InetAddress
+import java.net.URL
 import kotlin.time.Duration.Companion.minutes
 import kotlin.time.Duration.Companion.seconds
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import org.jetbrains.compose.resources.stringResource
 import twine.shared.generated.resources.Res
 import twine.shared.generated.resources.vpnConnect
@@ -81,6 +87,55 @@ internal object WireGuardControl {
   }
 }
 
+/**
+ * hayahora.futbol publishes the IPs it currently sees blocked by Spanish ISPs, one per line; the
+ * file is empty when nothing is blocked. It asks clients not to poll more often than every couple
+ * of minutes, so the answer is kept for that long.
+ */
+internal object HayAhoraFutbol {
+  private const val BLOCKED_IPS_URL = "https://hayahora.futbol/estado/blocked-any.txt"
+  private const val CACHE_MILLIS = 2 * 60_000L
+  private var cached: Set<String>? = null
+  private var cachedAt = 0L
+
+  suspend fun blockedIps(): Set<String>? =
+    withContext(Dispatchers.IO) {
+      val now = SystemClock.elapsedRealtime()
+      cached
+        ?.takeIf { now - cachedAt < CACHE_MILLIS }
+        ?.let {
+          return@withContext it
+        }
+      runCatching {
+          val connection = URL(BLOCKED_IPS_URL).openConnection() as HttpURLConnection
+          connection.connectTimeout = 5_000
+          connection.readTimeout = 5_000
+          connection.setRequestProperty("User-Agent", "Bramante RSS reader")
+          try {
+            if (connection.responseCode != HttpURLConnection.HTTP_OK) return@runCatching null
+            connection.inputStream.bufferedReader().useLines { lines ->
+              lines.map { it.trim() }.filter { IP_PATTERN.matches(it) }.toSet()
+            }
+          } finally {
+            connection.disconnect()
+          }
+        }
+        .getOrNull()
+        ?.also {
+          cached = it
+          cachedAt = now
+        }
+    }
+
+  suspend fun resolve(host: String): List<String> =
+    withContext(Dispatchers.IO) {
+      runCatching { InetAddress.getAllByName(host).mapNotNull { it.hostAddress } }
+        .getOrDefault(emptyList())
+    }
+
+  private val IP_PATTERN = Regex("""^[0-9a-fA-F:.]+$""")
+}
+
 @Composable
 internal actual fun VpnAssistHost() {
   val context = LocalContext.current
@@ -115,9 +170,19 @@ internal actual fun VpnAssistHost() {
 
   LaunchedEffect(detector) {
     detector.isVpnActive = { WireGuardControl.isVpnActive(context) }
+    detector.pendingCheck.collect { check ->
+      if (check != null) {
+        detector.confirm(check, HayAhoraFutbol.blockedIps(), HayAhoraFutbol::resolve)
+      }
+    }
+  }
+
+  LaunchedEffect(detector) {
     while (true) {
-      delay(1.minutes)
-      detector.checkDisconnect()
+      delay(5.minutes)
+      if (detector.isConnectedByApp) {
+        detector.checkDisconnect(HayAhoraFutbol.blockedIps())
+      }
     }
   }
 
