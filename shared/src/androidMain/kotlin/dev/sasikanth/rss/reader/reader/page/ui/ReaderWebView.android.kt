@@ -145,6 +145,7 @@ internal actual fun ReaderWebView(
   var webViewRef by remember { mutableStateOf<WebView?>(null) }
   var canGoBack by remember { mutableStateOf(false) }
   var pageLoads by remember { mutableIntStateOf(0) }
+  var wasShown by remember { mutableStateOf(false) }
 
   SideEffect {
     webViewRef?.readerTag?.callbacks?.apply {
@@ -181,10 +182,16 @@ internal actual fun ReaderWebView(
 
   LaunchedEffect(webViewRef, active) {
     val webView = webViewRef ?: return@LaunchedEffect
-    // The pages next to the current one stay running (only their media is paused), so they finish
-    // loading and laying out their images before the user swipes to them instead of after.
-    webView.onResume()
-    if (!active) webView.evaluateJavascript(PAUSE_MEDIA_SCRIPT, null)
+    // A page that hasn't been shown yet keeps running, so it finishes loading and laying out its
+    // images before the user swipes to it. A page the user leaves is paused as before: that also
+    // stops videos inside frames (YouTube and the like), which the pause script can't reach.
+    if (active) {
+      wasShown = true
+      webView.onResume()
+    } else {
+      webView.evaluateJavascript(PAUSE_MEDIA_SCRIPT, null)
+      if (wasShown) webView.onPause() else webView.onResume()
+    }
   }
 
   // After following a link inside the page, back returns to the previous page instead of leaving
