@@ -19,6 +19,7 @@ package dev.sasikanth.rss.reader.reader.ui
 
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.Crossfade
 import androidx.compose.animation.SizeTransform
 import androidx.compose.animation.core.Transition
 import androidx.compose.animation.core.VisibilityThreshold
@@ -48,14 +49,17 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.requiredHeightIn
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.wrapContentHeight
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.PagerDefaults
 import androidx.compose.foundation.pager.PagerState
 import androidx.compose.foundation.pager.rememberPagerState
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.material3.CenterAlignedTopAppBar
 import androidx.compose.material3.LocalRippleConfiguration
@@ -86,6 +90,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
@@ -93,6 +98,8 @@ import androidx.compose.ui.graphics.ColorProducer
 import androidx.compose.ui.graphics.drawOutline
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
@@ -153,9 +160,12 @@ import dev.sasikanth.rss.reader.reader.ReaderViewModel
 import dev.sasikanth.rss.reader.reader.page.ReaderPageViewModel
 import dev.sasikanth.rss.reader.reader.page.ReaderTranslation
 import dev.sasikanth.rss.reader.reader.page.ReaderTranslationMessage
+import dev.sasikanth.rss.reader.reader.page.ui.LocalReaderTopBarHiddenFraction
 import dev.sasikanth.rss.reader.reader.page.ui.MediaControls
 import dev.sasikanth.rss.reader.reader.page.ui.ReaderPage
 import dev.sasikanth.rss.reader.reader.page.ui.ReaderSleepTimerContent
+import dev.sasikanth.rss.reader.reader.page.ui.ReaderWebPages
+import dev.sasikanth.rss.reader.reader.page.ui.StatusBarDarkIcons
 import dev.sasikanth.rss.reader.reader.page.ui.nextPlaybackSpeed
 import dev.sasikanth.rss.reader.reader.resolveDynamicThemeSeedUrl
 import dev.sasikanth.rss.reader.resources.icons.ArrowBack
@@ -163,6 +173,7 @@ import dev.sasikanth.rss.reader.resources.icons.Close
 import dev.sasikanth.rss.reader.resources.icons.CollapseContent
 import dev.sasikanth.rss.reader.resources.icons.ExpandContent
 import dev.sasikanth.rss.reader.resources.icons.TwineIcons
+import dev.sasikanth.rss.reader.share.LocalShareHandler
 import dev.sasikanth.rss.reader.ui.AmbientSourceEntry
 import dev.sasikanth.rss.reader.ui.AppColorScheme
 import dev.sasikanth.rss.reader.ui.AppTheme
@@ -204,6 +215,7 @@ import kotlin.math.abs
 import kotlin.math.roundToInt
 import kotlin.time.Duration.Companion.milliseconds
 import kotlinx.coroutines.FlowPreview
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.debounce
 import kotlinx.coroutines.flow.distinctUntilChanged
@@ -305,6 +317,23 @@ internal fun ReaderScreen(
   LaunchedEffect(pagerState, barVisibility) {
     snapshotFlow { pagerState.settledPage }.collect { barVisibility.show() }
   }
+  // In the web view the top bar stays put: the page starts below it and moving either of them
+  // while scrolling looked jumpy.
+  var isSettledPageWebView by remember { mutableStateOf(false) }
+  val topBarHiddenFraction =
+    animateFloatAsState(
+      targetValue =
+        if (
+          barVisibility.isVisible ||
+            isSettledPageWebView ||
+            state.panelContent != ReaderPanelContent.Actions
+        ) {
+          0f
+        } else {
+          1f
+        },
+      label = "readerTopBarHiddenFraction",
+    )
   val pagerHapticFeedback = LocalHapticFeedback.current
   val isPagerDragged by pagerState.interactionSource.collectIsDraggedAsState()
   LaunchedEffect(pagerState, pagerHapticFeedback) {
@@ -749,6 +778,45 @@ internal fun ReaderScreen(
           null
         }
       val settledPageViewModel = settledPost?.let { pageViewModelFactory.invoke(it) }
+      val settledShowWebViewFlow =
+        settledPageViewModel?.showWebView ?: remember { MutableStateFlow(false) }
+      val settledShowWebView by settledShowWebViewFlow.collectAsStateWithLifecycle()
+      val settledIsWebView = settledShowWebView && settledPageViewModel?.canShowWebView == true
+      SideEffect { isSettledPageWebView = settledIsWebView }
+      // In the web view the band behind the top bar takes the page's own colour, so light pages
+      // don't get a dark block on top.
+      val webBandColor =
+        if (settledIsWebView) settledPost?.let { ReaderWebPages.pageColors[it.link] } else null
+      StatusBarDarkIcons(dark = webBandColor != null && webBandColor.luminance() > 0.5f)
+      // While swiping between articles the band blends from one page's colour to the next, so the
+      // colour is already there when the swipe ends instead of appearing afterwards.
+      val webBandColorAt: (Int) -> Color? = { page ->
+        if (page in 0 until effectivePageCount) {
+          resolveReaderPagePost(
+              page = page,
+              pagedItemCount = posts.itemCount,
+              getPagedPost = { index -> runCatching { posts.peek(index) }.getOrNull() },
+              initialPost = initialPost,
+              targetInitialPage = targetInitialPage,
+            )
+            ?.link
+            ?.takeIf { ReaderWebPages.webModeLinks[it] == true }
+            ?.let { ReaderWebPages.pageColors[it] }
+        } else {
+          null
+        }
+      }
+      val topBarBandModifier =
+        Modifier.drawBehind {
+          val page = pagerState.currentPage
+          val offset = pagerState.currentPageOffsetFraction
+          val from = webBandColorAt(page) ?: Color.Transparent
+          val to =
+            if (offset == 0f) from
+            else webBandColorAt(if (offset > 0f) page + 1 else page - 1) ?: Color.Transparent
+          val color = lerp(from, to, abs(offset).coerceIn(0f, 1f))
+          if (color.alpha > 0f) drawRect(color)
+        }
 
       ShortcutHandler { event ->
         if (event.type != KeyEventType.KeyUp) return@ShortcutHandler false
@@ -935,13 +1003,27 @@ internal fun ReaderScreen(
 
       val edgeFadeSurfaceColor = if (isFloatingPane) readerContainerColor else Color.Unspecified
 
-      CompositionLocalProvider(LocalEdgeFadeSurfaceColor provides edgeFadeSurfaceColor) {
+      // A solid-ish backing so the top bar buttons stay readable over light header images.
+      val topBarButtonBackground = colorScheme.backdrop.copy(alpha = 0.72f)
+      val topBarHiddenFractionProvider =
+        remember(topBarHiddenFraction) { { topBarHiddenFraction.value } }
+      CompositionLocalProvider(
+        LocalEdgeFadeSurfaceColor provides edgeFadeSurfaceColor,
+        LocalReaderTopBarHiddenFraction provides topBarHiddenFractionProvider,
+      ) {
         Scaffold(
           modifier = modifier.fillMaxSize().then(interactionModifier),
           topBar = {
             CenterAlignedTopAppBar(
-              modifier = rememberReaderTopBarOverlayModifier(enabled = isReaderSharedChromeEnabled),
-              expandedHeight = 72.dp,
+              modifier =
+                rememberReaderTopBarOverlayModifier(enabled = isReaderSharedChromeEnabled)
+                  .then(topBarBandModifier)
+                  .graphicsLayer {
+                    val hidden = topBarHiddenFraction.value
+                    translationY = -hidden * size.height
+                    alpha = 1f - hidden
+                  },
+              expandedHeight = 56.dp,
               colors =
                 TopAppBarDefaults.topAppBarColors(
                   containerColor = Color.Transparent,
@@ -952,6 +1034,7 @@ internal fun ReaderScreen(
                   ReaderNavIcon.None -> Unit
                   ReaderNavIcon.Back -> {
                     CircularIconButton(
+                      backgroundColor = topBarButtonBackground,
                       modifier = Modifier.padding(start = 12.dp),
                       icon = TwineIcons.ArrowBack,
                       label = stringResource(Res.string.buttonGoBack),
@@ -960,6 +1043,7 @@ internal fun ReaderScreen(
                   }
                   ReaderNavIcon.Close -> {
                     CircularIconButton(
+                      backgroundColor = topBarButtonBackground,
                       modifier = Modifier.padding(start = 12.dp),
                       icon = TwineIcons.Close,
                       label = stringResource(Res.string.buttonClose),
@@ -969,11 +1053,19 @@ internal fun ReaderScreen(
                 }
               },
               title = {
-                ReaderTopBarTitle(pagerState = pagerState, totalPageCount = posts.itemCount)
+                Box(
+                  modifier =
+                    Modifier.clip(RoundedCornerShape(50))
+                      .background(topBarButtonBackground)
+                      .padding(horizontal = 12.dp, vertical = 6.dp)
+                ) {
+                  ReaderTopBarTitle(pagerState = pagerState, totalPageCount = posts.itemCount)
+                }
               },
               actions = {
                 if (toggleReaderPaneExpanded != null) {
                   CircularIconButton(
+                    backgroundColor = topBarButtonBackground,
                     modifier = Modifier.padding(end = 12.dp),
                     icon =
                       if (isReaderPaneExpanded) {
@@ -1335,6 +1427,11 @@ internal fun ReaderScreen(
                   ReaderBarPosition.Bottom
                 }
               val barDragOffset = remember { mutableStateOf(Offset.Zero) }
+              val barDropTarget = remember { mutableStateOf<ReaderBarPosition?>(null) }
+              ReaderBarDropPreview(
+                target = barDropTarget.value,
+                modifier = Modifier.matchParentSize().padding(start = startInset, end = endInset),
+              )
               ReaderSettledActionsPanel(
                 modifier =
                   Modifier.align(
@@ -1365,7 +1462,8 @@ internal fun ReaderScreen(
                     },
                 barPosition = barPosition,
                 dragModifier =
-                  Modifier.readerBarDrag(dragOffset = barDragOffset) { target ->
+                  Modifier.readerBarDrag(dragOffset = barDragOffset, dropTarget = barDropTarget) {
+                    target ->
                     viewModel.setBarPosition(target)
                   },
                 sharedPillTransition =
@@ -1388,6 +1486,42 @@ internal fun ReaderScreen(
             }
           }
         }
+      }
+    }
+  }
+}
+
+/** While the bar is being dragged, a faint outline shows where it will land when released. */
+@Composable
+private fun ReaderBarDropPreview(target: ReaderBarPosition?, modifier: Modifier = Modifier) {
+  val color = AppTheme.colorScheme.onSurface
+  val shape = RoundedCornerShape(32.dp)
+  Crossfade(targetState = target, modifier = modifier, label = "readerBarDropPreview") { dropTarget
+    ->
+    Box(modifier = Modifier.fillMaxSize()) {
+      if (dropTarget != null) {
+        val placement =
+          when (dropTarget) {
+            ReaderBarPosition.Bottom ->
+              Modifier.align(Alignment.BottomCenter)
+                .navigationBarsPadding()
+                .padding(bottom = 16.dp)
+                .size(width = 300.dp, height = 64.dp)
+            ReaderBarPosition.Left ->
+              Modifier.align(Alignment.CenterStart)
+                .padding(start = 12.dp)
+                .size(width = 64.dp, height = 340.dp)
+            ReaderBarPosition.Right ->
+              Modifier.align(Alignment.CenterEnd)
+                .padding(end = 12.dp)
+                .size(width = 64.dp, height = 340.dp)
+          }
+        Box(
+          modifier =
+            placement
+              .background(color.copy(alpha = 0.10f), shape)
+              .border(1.5.dp, color.copy(alpha = 0.35f), shape)
+        )
       }
     }
   }
@@ -1479,6 +1613,9 @@ private fun ReaderSettledActionsPanel(
   dragModifier: Modifier = Modifier,
 ) {
   val showFullArticle by settledPageViewModel.showFullArticle.collectAsStateWithLifecycle()
+  val showWebView by settledPageViewModel.showWebView.collectAsStateWithLifecycle()
+  val isWebView = showWebView && settledPageViewModel.canShowWebView
+  val shareHandler = LocalShareHandler.current
   val resolvedCoverArtUrl by settledPageViewModel.resolvedCoverArtUrl.collectAsStateWithLifecycle()
   val linkHandler = LocalLinkHandler.current
   val coroutineScope = rememberCoroutineScope()
@@ -1518,7 +1655,9 @@ private fun ReaderSettledActionsPanel(
       )
     )
   }
-  val openInBrowserClick = { coroutineScope.launch { linkHandler.openLink(settledPost.link) } }
+  val openInBrowserClick = {
+    coroutineScope.launch { linkHandler.openLink(ReaderWebPages.currentUrl(settledPost.link)) }
+  }
   val openReaderViewSettings = {
     viewModel.dispatch(ReaderEvent.ShowPanelContent(ReaderPanelContent.Customizations))
   }
@@ -1549,6 +1688,13 @@ private fun ReaderSettledActionsPanel(
           onToggleReadClick = onToggleReadClick,
           translation = translation,
           onTranslateClick = settledPageViewModel::toggleTranslation,
+          isWebView = isWebView,
+          postLink = settledPost.link,
+          onShareClick = {
+            coroutineScope.launch {
+              shareHandler.share(ReaderWebPages.currentUrl(settledPost.link))
+            }
+          },
         )
       }
     }
@@ -1566,6 +1712,8 @@ private fun ReaderSettledActionsPanel(
     isParentThemeDark = isParentThemeDark,
     isDarkTheme = isDarkTheme,
     showFullArticle = showFullArticle,
+    canLoadFullArticle = settledPageViewModel.canLoadFullArticle,
+    isWebView = isWebView,
     panelContent = panelContent,
     playbackState = viewModel.playbackState,
     selectedFont = selectedFont,
@@ -1638,6 +1786,8 @@ private fun ReaderActionsPanel(
   isParentThemeDark: Boolean,
   isDarkTheme: Boolean,
   showFullArticle: Boolean,
+  canLoadFullArticle: Boolean,
+  isWebView: Boolean,
   panelContent: ReaderPanelContent,
   playbackState: StateFlow<PlaybackState>,
   selectedFont: AppFont?,
@@ -1877,7 +2027,11 @@ private fun ReaderActionsPanel(
                 val pillMode =
                   when (contentType) {
                     ReaderContentType.Article ->
-                      ReaderPillMode.Article(loadFullArticle = showFullArticle)
+                      ReaderPillMode.Article(
+                        loadFullArticle = showFullArticle,
+                        canLoadFullArticle = canLoadFullArticle,
+                        isWebView = isWebView,
+                      )
                     is ReaderContentType.Podcast -> {
                       if (contentType.isPlayerAvailable && !isHeroVisible) {
                         val fallbackProgress =
@@ -1894,7 +2048,10 @@ private fun ReaderActionsPanel(
                           progress = if (isSettledLoaded) activeProgress else fallbackProgress,
                         )
                       } else {
-                        ReaderPillMode.PodcastUtility(showFullArticle = showFullArticle)
+                        ReaderPillMode.PodcastUtility(
+                          showFullArticle = showFullArticle,
+                          canLoadFullArticle = canLoadFullArticle,
+                        )
                       }
                     }
                     is ReaderContentType.Video -> ReaderPillMode.Video

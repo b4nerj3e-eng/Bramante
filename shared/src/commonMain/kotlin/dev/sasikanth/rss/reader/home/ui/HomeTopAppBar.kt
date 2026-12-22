@@ -74,6 +74,7 @@ import dev.sasikanth.rss.reader.utils.LocalRootWindowSizeClass
 import org.jetbrains.compose.resources.stringResource
 import twine.shared.generated.resources.Res
 import twine.shared.generated.resources.appBarAllFeeds
+import twine.shared.generated.resources.appBarUnreadCount
 import twine.shared.generated.resources.buttonCancel
 import twine.shared.generated.resources.buttonConfirm
 import twine.shared.generated.resources.buttonGoBack
@@ -97,6 +98,7 @@ internal fun HomeTopAppBar(
   hasUnreadPosts: Boolean,
   confirmMarkAllAsRead: Boolean,
   modifier: Modifier = Modifier,
+  unreadPostsCount: Long = 0L,
   showBackButton: Boolean = false,
   isDrawerOpen: Boolean = false,
   onMenuClicked: (() -> Unit)? = null,
@@ -115,7 +117,7 @@ internal fun HomeTopAppBar(
       TopAppBarDefaults.TopAppBarExpandedHeight * LocalAppFontScale.current.coerceAtLeast(1f),
     modifier = modifier,
     contentPadding = PaddingValues(start = 0.dp, top = 8.dp, end = 12.dp, bottom = 8.dp),
-    title = { SourceInfo(source = source) },
+    title = { SourceInfo(source = source, unreadPostsCount = unreadPostsCount) },
     navigationIcon = {
       if (showBackButton || onMenuClicked != null) {
         val icon =
@@ -246,7 +248,7 @@ internal fun HomeTopAppBar(
 }
 
 @Composable
-private fun SourceInfo(source: Source?, modifier: Modifier = Modifier) {
+private fun SourceInfo(source: Source?, unreadPostsCount: Long, modifier: Modifier = Modifier) {
   val colorScheme = AppTheme.colorScheme
   AnimatedContent(
     modifier = modifier.fillMaxWidth().padding(start = 12.dp),
@@ -276,10 +278,23 @@ private fun SourceInfo(source: Source?, modifier: Modifier = Modifier) {
         maxLines = 1,
       )
 
-      if (targetSource == null) {
+      val unreadLabel =
+        if (unreadPostsCount > 0) {
+          stringResource(Res.string.appBarUnreadCount, unreadPostsCount.toString())
+        } else {
+          null
+        }
+      val subtitle =
+        when {
+          targetSource == null && unreadLabel != null ->
+            "${stringResource(Res.string.appBarAllFeeds)} · $unreadLabel"
+          targetSource == null -> stringResource(Res.string.appBarAllFeeds)
+          else -> unreadLabel
+        }
+      if (subtitle != null) {
         Text(
           modifier = Modifier.basicMarquee(),
-          text = stringResource(Res.string.appBarAllFeeds),
+          text = subtitle,
           style = MaterialTheme.typography.bodySmall,
           color = { colorScheme.onSurfaceVariant },
           maxLines = 1,

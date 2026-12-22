@@ -23,6 +23,7 @@ import android.app.Dialog
 import android.content.Context
 import android.content.ContextWrapper
 import android.content.pm.ActivityInfo
+import android.graphics.Bitmap
 import android.graphics.Color
 import android.os.Message
 import android.view.View
@@ -31,6 +32,7 @@ import android.webkit.CookieManager
 import android.webkit.JsPromptResult
 import android.webkit.JsResult
 import android.webkit.WebChromeClient
+import android.webkit.WebResourceRequest
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import android.widget.FrameLayout
@@ -180,7 +182,39 @@ internal class FullscreenWebChromeClient(
         settings.javaScriptCanOpenWindowsAutomatically = true
         settings.userAgentString = view.settings.userAgentString
         CookieManager.getInstance().setAcceptThirdPartyCookies(this, true)
-        webViewClient = WebViewClient()
+        // Popups opened from a page (an embedded tweet, a sign-in) hand app links to the app:
+        // a tweet opens in X when it's installed instead of X's web site.
+        webViewClient =
+          object : WebViewClient() {
+            override fun shouldOverrideUrlLoading(
+              view: WebView,
+              request: WebResourceRequest,
+            ): Boolean {
+              val url = request.url.toString()
+              val scheme = request.url.scheme
+              if (scheme != "http" && scheme != "https") {
+                val fallback = ExternalLinks.openAppLink(activity, url)
+                if (fallback != null) view.loadUrl(fallback) else dialog.dismiss()
+                return true
+              }
+              if (ExternalLinks.isAppSite(url) && ExternalLinks.openInNativeApp(activity, url)) {
+                dialog.dismiss()
+                return true
+              }
+              return false
+            }
+
+            override fun onPageStarted(view: WebView, url: String?, favicon: Bitmap?) {
+              if (
+                url != null &&
+                  ExternalLinks.isAppSite(url) &&
+                  ExternalLinks.openInNativeApp(activity, url)
+              ) {
+                view.stopLoading()
+                dialog.dismiss()
+              }
+            }
+          }
         webChromeClient =
           object : WebChromeClient() {
             override fun onCloseWindow(window: WebView) {

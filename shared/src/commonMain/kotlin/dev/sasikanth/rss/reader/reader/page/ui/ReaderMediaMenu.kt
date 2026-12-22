@@ -38,6 +38,7 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalClipboard
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.unit.dp
+import coil3.compose.LocalPlatformContext
 import dev.sasikanth.rss.reader.app.LocalSnackbarHostState
 import dev.sasikanth.rss.reader.components.ModalSheet
 import dev.sasikanth.rss.reader.core.network.utils.UrlUtils
@@ -59,6 +60,7 @@ import twine.shared.generated.resources.imageSaveFailed
 import twine.shared.generated.resources.imageSavePermissionDenied
 import twine.shared.generated.resources.imageSaved
 import twine.shared.generated.resources.mediaMenuCopyLink
+import twine.shared.generated.resources.mediaMenuDownloadVideo
 import twine.shared.generated.resources.mediaMenuLinkCopied
 import twine.shared.generated.resources.mediaMenuOpenVideo
 import twine.shared.generated.resources.mediaMenuOpenYouTube
@@ -80,6 +82,7 @@ internal val LocalOnMediaLongPress = staticCompositionLocalOf<((ReaderMedia) -> 
 @Composable
 internal fun ReaderMediaMenu(media: ReaderMedia, onDismiss: () -> Unit) {
   val imageDownloader = LocalImageDownloader.current
+  val platformContext = LocalPlatformContext.current
   val shareHandler = LocalShareHandler.current
   val clipboard = LocalClipboard.current
   val uriHandler = LocalUriHandler.current
@@ -133,6 +136,21 @@ internal fun ReaderMediaMenu(media: ReaderMedia, onDismiss: () -> Unit) {
           }
         MediaMenuItem(icon = TwineIcons.OpenBrowser, label = openLabel) {
           dismissThen { runCatching { uriHandler.openUri(media.url) } }
+        }
+        // Direct video files can be saved; YouTube, Vimeo or PeerTube pages and streams can't.
+        val provider = UrlUtils.videoProviderName(media.url)
+        if (
+          canDownloadVideos &&
+            (provider == null || provider == "Video") &&
+            !media.url.substringBefore('?').endsWith(".m3u8", ignoreCase = true)
+        ) {
+          MediaMenuItem(
+            icon = TwineIcons.Download,
+            label = stringResource(Res.string.mediaMenuDownloadVideo),
+          ) {
+            onDismiss()
+            downloadVideo(platformContext, media.url)
+          }
         }
         MediaMenuItem(
           icon = TwineIcons.Share,

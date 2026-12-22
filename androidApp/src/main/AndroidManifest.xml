@@ -26,8 +26,11 @@
   <uses-permission
       android:name="android.permission.WRITE_EXTERNAL_STORAGE"
       android:maxSdkVersion="28" />
+  <!-- Lets Bramante turn a WireGuard tunnel on and off when it detects ISP blocks. -->
+  <uses-permission android:name="com.wireguard.android.permission.CONTROL_TUNNELS" />
 
   <queries>
+    <package android:name="com.wireguard.android" />
     <intent>
       <action android:name="android.intent.action.VIEW" />
       <category android:name="android.intent.category.BROWSABLE" />

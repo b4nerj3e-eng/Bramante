@@ -49,6 +49,7 @@ data class HomeState(
   val postsType: PostsType,
   val postsSortOrder: PostsSortOrder,
   val hasUnreadPosts: Boolean,
+  val unreadPostsCount: Long = 0L,
   val homeViewMode: HomeViewMode,
   val showFeaturedSection: Boolean,
   val themeVariant: ThemeVariant,

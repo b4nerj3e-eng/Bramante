@@ -45,6 +45,7 @@ import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.VerticalDragHandle
 import androidx.compose.material3.adaptive.ExperimentalMaterial3AdaptiveApi
+import androidx.compose.material3.adaptive.WindowAdaptiveInfo
 import androidx.compose.material3.adaptive.currentWindowAdaptiveInfoV2
 import androidx.compose.material3.adaptive.layout.PaneScaffoldDirective
 import androidx.compose.material3.adaptive.layout.calculatePaneScaffoldDirective
@@ -115,6 +116,7 @@ import dev.sasikanth.rss.reader.main.ui.MainDestination
 import dev.sasikanth.rss.reader.main.ui.NavigationDrawerContent
 import dev.sasikanth.rss.reader.media.AudioPlayer
 import dev.sasikanth.rss.reader.miniflux.MinifluxLoginViewModel
+import dev.sasikanth.rss.reader.network.VpnAssistHost
 import dev.sasikanth.rss.reader.onboarding.OnboardingPlansViewModel
 import dev.sasikanth.rss.reader.onboarding.OnboardingViewModel
 import dev.sasikanth.rss.reader.opmlimport.OpmlImportViewModel
@@ -265,7 +267,7 @@ fun App(
       defaultDarkAppColorScheme = darkAppColorScheme(),
     )
   val coroutineScope = rememberCoroutineScope()
-  val windowInfo = currentWindowAdaptiveInfoV2()
+  val windowInfo = splitFriendlyWindowInfo(currentWindowAdaptiveInfoV2())
   val snackbarHostState = remember { SnackbarHostState() }
 
   // Desktop installs a dispatcher at the window so shortcuts survive whatever holds focus.
@@ -511,8 +513,10 @@ fun App(
       val containerSize = LocalWindowInfo.current.containerSize
       val windowWidth = with(density) { containerSize.width.toDp() }
       val windowHeight = with(density) { containerSize.height.toDp() }
-      val minReaderPaneWidth = 360.dp
-      val minListPaneContentWidth = 320.dp
+      // Unfolded phones (narrower than 840 dp) get slimmer minimum panes so both fit side by side.
+      val isNarrowSplitWindow = windowWidth < WindowSizeClass.WIDTH_DP_EXPANDED_LOWER_BOUND.dp
+      val minReaderPaneWidth = if (isNarrowSplitWindow) 320.dp else 360.dp
+      val minListPaneContentWidth = if (isNarrowSplitWindow) 300.dp else 320.dp
       val isSplitCapableWindow =
         windowInfo.windowSizeClass.isWidthAtLeastBreakpoint(
           WindowSizeClass.WIDTH_DP_EXPANDED_LOWER_BOUND
@@ -533,10 +537,14 @@ fun App(
         if (isFloatingPaneLayout) systemInsetsPadding.calculateEndPadding(layoutDirection) else 0.dp
       val usableWindowWidth = (windowWidth - startSystemInset - endSystemInset).coerceAtLeast(0.dp)
       val defaultListPaneContentWidth =
-        calculateDefaultListPaneContentWidth(
-          usableWindowWidth = usableWindowWidth,
-          hasInlineNavigation = hasInlineNavigation,
-        )
+        if (isNarrowSplitWindow) {
+          (usableWindowWidth * 0.45f).coerceIn(300.dp, 360.dp)
+        } else {
+          calculateDefaultListPaneContentWidth(
+            usableWindowWidth = usableWindowWidth,
+            hasInlineNavigation = hasInlineNavigation,
+          )
+        }
       val listPaneWidth =
         if (hasInlineNavigation) {
           navigationWidth + defaultListPaneContentWidth
@@ -575,13 +583,19 @@ fun App(
         }
       }
 
+      var wasFloatingPaneLayout by remember { mutableStateOf(isFloatingPaneLayout) }
       LaunchedEffect(isFloatingPaneLayout) {
+        val justFolded = wasFloatingPaneLayout && !isFloatingPaneLayout
+        wasFloatingPaneLayout = isFloatingPaneLayout
         if (!isFloatingPaneLayout) {
           foldablePaneHostState.isDrawerOpen = false
           foldablePaneHostState.lastAutoSelectedKey = null
+          // Folding the phone goes back to the list, also when the user had picked the article
+          // on the right: the reader alone came up empty and wasn't what the user expected.
           if (
-            (foldablePaneHostState.isAutoSelectedReader &&
-              backStack.lastOrNull() is Screen.Reader) ||
+            (justFolded && backStack.lastOrNull() is Screen.Reader) ||
+              (foldablePaneHostState.isAutoSelectedReader &&
+                backStack.lastOrNull() is Screen.Reader) ||
               (foldablePaneHostState.isAutoSelectedSettingsDetail &&
                 backStack.lastOrNull().isPrimarySettingsDetailRoute())
           ) {
@@ -1334,6 +1348,8 @@ fun App(
           onDismiss = appViewModel::onChangelogDismissed,
         )
       }
+
+      VpnAssistHost()
     }
   }
 }
@@ -1432,4 +1448,34 @@ internal fun calculateReaderPaneWidth(
   minReaderPaneWidth: Dp,
 ): Dp {
   return (windowWidth - partitionSpacerWidth - listPaneWidth).coerceAtLeast(minReaderPaneWidth)
+}
+
+// Unfolded phones are a bit narrower than the "expanded" breakpoint (840 dp), which is where the
+// list and the article go side by side. From 660 dp both fit (300 + 16 + 320 with slimmer panes),
+// so such windows are
+// treated as expanded.
+private val SplitMinWidth = 660.dp
+
+@Composable
+private fun splitFriendlyWindowInfo(info: WindowAdaptiveInfo): WindowAdaptiveInfo {
+  val density = LocalDensity.current
+  val size = LocalWindowInfo.current.containerSize
+  val widthDp = with(density) { size.width.toDp() }
+  val heightDp = with(density) { size.height.toDp() }
+  if (
+    info.windowSizeClass.isWidthAtLeastBreakpoint(WindowSizeClass.WIDTH_DP_EXPANDED_LOWER_BOUND) ||
+      widthDp < SplitMinWidth
+  ) {
+    return info
+  }
+  return remember(info, widthDp, heightDp) {
+    WindowAdaptiveInfo(
+      windowSizeClass =
+        WindowSizeClass.BREAKPOINTS_V2.computeWindowSizeClass(
+          widthDp = WindowSizeClass.WIDTH_DP_EXPANDED_LOWER_BOUND.toFloat(),
+          heightDp = heightDp.value,
+        ),
+      windowPosture = info.windowPosture,
+    )
+  }
 }

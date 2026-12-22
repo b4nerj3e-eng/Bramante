@@ -17,6 +17,7 @@
 
 package dev.sasikanth.rss.reader.platform
 
+import android.annotation.SuppressLint
 import android.content.Context
 import android.content.Intent
 import android.graphics.Color as AndroidColor
@@ -38,6 +39,7 @@ import androidx.compose.foundation.layout.displayCutoutPadding
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.MaterialTheme
@@ -67,6 +69,8 @@ import dev.sasikanth.rss.reader.components.CircularIconButton
 import dev.sasikanth.rss.reader.resources.icons.Close
 import dev.sasikanth.rss.reader.resources.icons.TwineIcons
 import dev.sasikanth.rss.reader.ui.AppTheme
+import dev.sasikanth.rss.reader.utils.HoldToFastForward
+import dev.sasikanth.rss.reader.utils.cancelTouch
 import org.jetbrains.compose.resources.stringResource
 import twine.shared.generated.resources.Res
 import twine.shared.generated.resources.buttonClose
@@ -75,11 +79,13 @@ import twine.shared.generated.resources.videoPlaybackError
 
 private val CloseButtonScrim = Color.Black.copy(alpha = 0.65f)
 
+@SuppressLint("ClickableViewAccessibility")
 class VideoPlayerActivity : ComponentActivity() {
 
   private var exoPlayer: ExoPlayer? = null
   private var controlsVisible by mutableStateOf(true)
   private var playbackFailed by mutableStateOf(false)
+  private var fastForwarding by mutableStateOf(false)
 
   @OptIn(UnstableApi::class)
   override fun onCreate(savedInstanceState: Bundle?) {
@@ -143,6 +149,30 @@ class VideoPlayerActivity : ComponentActivity() {
                 useController = true
                 setShowNextButton(false)
                 setShowPreviousButton(false)
+                // Holding the video plays it at double speed until the finger lifts.
+                val holdToFastForward =
+                  HoldToFastForward(
+                    view = this,
+                    onHold = { _, _, engage ->
+                      if (player.isPlaying) {
+                        player.setPlaybackSpeed(2f)
+                        fastForwarding = true
+                        engage()
+                      }
+                    },
+                    onRelease = {
+                      player.setPlaybackSpeed(1f)
+                      fastForwarding = false
+                    },
+                  )
+                setOnTouchListener { view, event ->
+                  if (holdToFastForward.onTouchEvent(event)) {
+                    cancelTouch(view, event)
+                    true
+                  } else {
+                    false
+                  }
+                }
                 setControllerVisibilityListener(
                   PlayerView.ControllerVisibilityListener { visibility ->
                     val isVisible = visibility == View.VISIBLE
@@ -157,6 +187,22 @@ class VideoPlayerActivity : ComponentActivity() {
               }
             },
           )
+
+          AnimatedVisibility(
+            visible = fastForwarding,
+            enter = fadeIn(),
+            exit = fadeOut(),
+            modifier = Modifier.align(Alignment.TopCenter).statusBarsPadding().padding(16.dp),
+          ) {
+            Text(
+              text = "2× ▶▶",
+              style = MaterialTheme.typography.titleMedium,
+              color = Color.White,
+              modifier =
+                Modifier.background(CloseButtonScrim, RoundedCornerShape(50))
+                  .padding(horizontal = 16.dp, vertical = 8.dp),
+            )
+          }
 
           if (playbackFailed) {
             Column(

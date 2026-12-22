@@ -43,12 +43,14 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
@@ -145,7 +147,16 @@ internal fun MainScreen(
   val hasInlineNavigation =
     sizeClass.isWidthAtLeastBreakpoint(WindowSizeClass.WIDTH_DP_LARGE_LOWER_BOUND)
   val hasFloatingDrawerDeck = foldablePaneHostState != null && !hasInlineNavigation
-  val drawerState = rememberDrawerState(DrawerValue.Closed)
+  // A fresh drawer state per layout: after folding a foldable (floating drawer -> modal drawer)
+  // the old state showed the modal drawer open, covering the list.
+  val drawerState =
+    key(hasFloatingDrawerDeck, hasInlineNavigation) { rememberDrawerState(DrawerValue.Closed) }
+  LaunchedEffect(drawerState) {
+    if (!hasFloatingDrawerDeck && !hasInlineNavigation) {
+      withFrameNanos {}
+      if (drawerState.currentValue != DrawerValue.Closed) drawerState.snapTo(DrawerValue.Closed)
+    }
+  }
   val scope = rememberCoroutineScope()
 
   val config = remember {

@@ -25,6 +25,7 @@ import dev.sasikanth.rss.reader.core.model.remote.FeedPayload
 import dev.sasikanth.rss.reader.core.model.remote.PostPayload
 import dev.sasikanth.rss.reader.core.model.remote.freshrss.LinksPayload
 import dev.sasikanth.rss.reader.core.network.FullArticleFetcher
+import dev.sasikanth.rss.reader.core.network.FullArticleUnavailableException
 import dev.sasikanth.rss.reader.core.network.freshrss.FreshRssSource
 import dev.sasikanth.rss.reader.core.network.parser.common.ArticleHtmlParser
 import dev.sasikanth.rss.reader.core.network.utils.UrlUtils
@@ -129,10 +130,13 @@ class FreshRSSSyncCoordinator(
       pushChanges(syncStartTime)
 
       // 2. Sync Subscriptions
-      syncSubscriptions(syncStartTime)
+      val newRemoteStreamIds = syncSubscriptions(syncStartTime)
       updateSyncState(SyncState.InProgress(0.3f))
 
       // 3. Sync Articles
+      if (!isInitialSync) {
+        newRemoteStreamIds.forEach { streamId -> syncArticles(streamId = streamId) }
+      }
       val lastSyncedAt =
         refreshPolicy.fetchLastSyncedAt()?.minus(24.hours) ?: syncStartTime.minus(14.days)
       val newerThan = lastSyncedAt.epochSeconds
@@ -352,11 +356,11 @@ class FreshRSSSyncCoordinator(
       }
   }
 
-  private suspend fun syncSubscriptions(syncStartTime: Instant): Boolean {
+  private suspend fun syncSubscriptions(syncStartTime: Instant): List<String> {
     val subscriptions = freshRssSource.subscriptions().subscriptions
     val localFeeds = rssRepository.allFeedsBlocking()
     val localGroups = rssRepository.allFeedGroupsBlocking()
-    var hasNewSubscriptions = false
+    val newRemoteStreamIds = mutableListOf<String>()
 
     // 1. Handle remote deletions
     val remoteIds = subscriptions.map { it.id }.toSet()
@@ -440,7 +444,7 @@ class FreshRSSSyncCoordinator(
               fetchedAt = null,
             )
             .also {
-              hasNewSubscriptions = true
+              newRemoteStreamIds.add(subscription.id)
               rssRepository.updateFeedRemoteId(subscription.id, it, syncStartTime)
             }
         }
@@ -498,7 +502,7 @@ class FreshRSSSyncCoordinator(
 
     purgeDeletedSources()
 
-    return hasNewSubscriptions
+    return newRemoteStreamIds
   }
 
   private suspend fun syncArticles(
@@ -562,15 +566,6 @@ class FreshRSSSyncCoordinator(
               withContext(dispatchersProvider.default) {
                 articleHtmlParser.parse(item.summary.content)
               }
-            val isVideoPost = UrlUtils.youTubeVideoId(postLink) != null
-            if (
-              downloadFullContent &&
-                postLink.isNotBlank() &&
-                !isVideoPost &&
-                Instant.fromEpochSeconds(item.published) >= fullContentCutoff
-            ) {
-              fullContentCandidates.add(remoteId to postLink)
-            }
             val enclosureImage =
               item.enclosure
                 .firstOrNull {
@@ -580,6 +575,16 @@ class FreshRSSSyncCoordinator(
             val audioUrl =
               item.enclosure.firstOrNull { it.href.isNotBlank() && isAudioEnclosure(it) }?.href
                 ?: htmlContent?.audioUrl
+            val isVideoPost = UrlUtils.videoProviderName(postLink) != null
+            if (
+              downloadFullContent &&
+                postLink.isNotBlank() &&
+                audioUrl.isNullOrBlank() &&
+                !isVideoPost &&
+                Instant.fromEpochSeconds(item.published) >= fullContentCutoff
+            ) {
+              fullContentCandidates.add(remoteId to postLink)
+            }
             val postPayload =
               PostPayload(
                 title = item.title,
@@ -647,8 +652,17 @@ class FreshRSSSyncCoordinator(
       newest.forEach { (remoteId, link) ->
         val post = postsByRemoteId[remoteId] ?: return@forEach
         launch {
-          val content = fullArticleFetcher.fetch(link).getOrNull() ?: return@launch
-          postContentRepository.updateFullArticleContent(post.id, content)
+          val result = fullArticleFetcher.fetch(link)
+          val content = result.getOrNull()
+          if (content != null) {
+            postContentRepository.updateFullArticleContent(post.id, content)
+          } else if (result.exceptionOrNull() is FullArticleUnavailableException) {
+            postContentRepository.markFullArticleUnavailable(
+              postId = post.id,
+              feedContent = null,
+              createdAt = post.createdAt,
+            )
+          }
         }
       }
     }

@@ -18,6 +18,8 @@
 package dev.sasikanth.rss.reader.reader.page.ui
 
 import android.annotation.SuppressLint
+import android.content.Context
+import android.graphics.Bitmap
 import android.os.SystemClock
 import android.view.GestureDetector
 import android.view.MotionEvent
@@ -25,29 +27,111 @@ import android.view.ViewConfiguration
 import android.view.ViewGroup
 import android.webkit.CookieManager
 import android.webkit.JavascriptInterface
+import android.webkit.WebResourceError
 import android.webkit.WebResourceRequest
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.viewinterop.AndroidView
+import androidx.navigationevent.NavigationEventInfo
+import androidx.navigationevent.compose.NavigationBackHandler
+import androidx.navigationevent.compose.rememberNavigationEventState
+import dev.sasikanth.rss.reader.network.NetworkErrorKind
+import dev.sasikanth.rss.reader.network.networkBlockDetector
 import dev.sasikanth.rss.reader.reader.ui.ImageClickEvent
 import dev.sasikanth.rss.reader.reader.ui.LocalOnImageClick
 import dev.sasikanth.rss.reader.reader.ui.LocalReaderScrollReporter
+import dev.sasikanth.rss.reader.translation.TranslationOutcome
+import dev.sasikanth.rss.reader.translation.translateToSpanish
+import dev.sasikanth.rss.reader.utils.ExternalLinks
 import dev.sasikanth.rss.reader.utils.FullscreenWebChromeClient
+import dev.sasikanth.rss.reader.utils.HoldToFastForward
+import dev.sasikanth.rss.reader.utils.MediaDownloads
+import dev.sasikanth.rss.reader.utils.cancelTouch
+import kotlin.coroutines.resume
 import kotlin.math.abs
+import kotlinx.coroutines.suspendCancellableCoroutine
+import org.jetbrains.compose.resources.getString
+import org.json.JSONArray
+import twine.shared.generated.resources.Res
+import twine.shared.generated.resources.readerTranslationAlreadySpanish
+import twine.shared.generated.resources.readerTranslationFailed
+import twine.shared.generated.resources.readerTranslationUnsupported
 
 internal actual val isReaderWebViewSupported: Boolean = true
 
-@SuppressLint("SetJavaScriptEnabled", "ClickableViewAccessibility")
+/**
+ * Everything the page's listeners call back into. The web view outlives the composition that made
+ * it (see [ReaderWebViewCache]), so the composition that shows it refreshes these on every pass.
+ */
+private class ReaderWebCallbacks {
+  var onDoubleTap: () -> Unit = {}
+  var onHaptic: () -> Unit = {}
+  var scrollReporter: (Float) -> Unit = {}
+  var onMediaLongPress: ((ReaderMedia) -> Unit)? = null
+  var onImageClick: (ImageClickEvent) -> Unit = {}
+  var onHistoryChanged: (WebView) -> Unit = {}
+  var onPageColor: (Int) -> Unit = {}
+  var onPageLoaded: () -> Unit = {}
+}
+
+private class ReaderWebViewTag(
+  val chromeClient: FullscreenWebChromeClient,
+  val callbacks: ReaderWebCallbacks,
+)
+
+private val WebView.readerTag: ReaderWebViewTag?
+  get() = tag as? ReaderWebViewTag
+
+/**
+ * Keeps the last few web views alive when they leave the screen, so coming back from the image
+ * viewer or to a nearby article shows the page where it was left instead of loading it again from
+ * the top.
+ */
+private object ReaderWebViewCache {
+  private const val MAX_PARKED = 3
+  private val parked = LinkedHashMap<String, WebView>()
+
+  fun take(url: String, context: Context): WebView? {
+    val webView = parked.remove(url) ?: return null
+    if (webView.context !== context) {
+      destroy(webView)
+      return null
+    }
+    return webView
+  }
+
+  fun park(url: String, webView: WebView) {
+    (webView.parent as? ViewGroup)?.removeView(webView)
+    webView.evaluateJavascript(PAUSE_MEDIA_SCRIPT, null)
+    webView.onPause()
+    parked.remove(url)?.takeIf { it !== webView }?.let(::destroy)
+    parked[url] = webView
+    while (parked.size > MAX_PARKED) {
+      val oldest = parked.keys.first()
+      parked.remove(oldest)?.let(::destroy)
+    }
+  }
+
+  private fun destroy(webView: WebView) {
+    webView.readerTag?.chromeClient?.release()
+    CookieManager.getInstance().flush()
+    webView.stopLoading()
+    webView.destroy()
+  }
+}
+
 @Composable
 internal actual fun ReaderWebView(
   url: String,
@@ -55,223 +139,357 @@ internal actual fun ReaderWebView(
   active: Boolean,
   modifier: Modifier,
 ) {
-  val currentOnDoubleTap by rememberUpdatedState(onDoubleTap)
   val hapticFeedback = LocalHapticFeedback.current
-  val currentScrollReporter by rememberUpdatedState(LocalReaderScrollReporter.current)
-  val currentOnMediaLongPress by rememberUpdatedState(LocalOnMediaLongPress.current)
-  val currentOnImageClick by rememberUpdatedState(LocalOnImageClick.current)
+  val scrollReporter = LocalReaderScrollReporter.current
+  val onMediaLongPress = LocalOnMediaLongPress.current
+  val onImageClick = LocalOnImageClick.current
   var webViewRef by remember { mutableStateOf<WebView?>(null) }
+  var canGoBack by remember { mutableStateOf(false) }
+  var pageLoads by remember { mutableIntStateOf(0) }
+  var wasShown by remember { mutableStateOf(false) }
+
+  SideEffect {
+    webViewRef?.readerTag?.callbacks?.apply {
+      this.onDoubleTap = onDoubleTap
+      this.onHaptic = { hapticFeedback.performHapticFeedback(HapticFeedbackType.LongPress) }
+      this.scrollReporter = scrollReporter
+      this.onMediaLongPress = onMediaLongPress
+      this.onImageClick = onImageClick
+      this.onHistoryChanged = { view ->
+        canGoBack = view.canGoBack()
+        val current = view.url
+        if (current != null && current != url) {
+          ReaderWebPages.currentUrls[url] = current
+        } else {
+          ReaderWebPages.currentUrls.remove(url)
+        }
+      }
+      this.onPageColor = { argb -> ReaderWebPages.pageColors[url] = Color(argb) }
+      this.onPageLoaded = { pageLoads++ }
+    }
+  }
+
+  // Translation of the page in place, with the phone's own translator. It runs again after
+  // following a link while it's on, and puts the original text back when turned off.
+  val translateWanted = ReaderWebPages.translatedPages[url] == true
+  LaunchedEffect(webViewRef, translateWanted, pageLoads) {
+    val webView = webViewRef ?: return@LaunchedEffect
+    if (translateWanted) {
+      if (!translateWebPage(webView)) ReaderWebPages.translatedPages[url] = false
+    } else {
+      webView.evaluateJavascript(RESTORE_TRANSLATION_SCRIPT, null)
+    }
+  }
 
   LaunchedEffect(webViewRef, active) {
     val webView = webViewRef ?: return@LaunchedEffect
+    // A page that hasn't been shown yet keeps running, so it finishes loading and laying out its
+    // images before the user swipes to it. A page the user leaves is paused as before: that also
+    // stops videos inside frames (YouTube and the like), which the pause script can't reach.
     if (active) {
+      wasShown = true
       webView.onResume()
     } else {
       webView.evaluateJavascript(PAUSE_MEDIA_SCRIPT, null)
-      webView.onPause()
+      if (wasShown) webView.onPause() else webView.onResume()
     }
+  }
+
+  // After following a link inside the page, back returns to the previous page instead of leaving
+  // the article.
+  NavigationBackHandler(
+    state = rememberNavigationEventState(NavigationEventInfo.None),
+    isBackEnabled = active && canGoBack,
+  ) {
+    webViewRef?.goBack()
   }
 
   AndroidView(
     modifier = modifier,
     factory = { context ->
-      WebView(context).apply {
-        layoutParams =
-          ViewGroup.LayoutParams(
-            ViewGroup.LayoutParams.MATCH_PARENT,
-            ViewGroup.LayoutParams.MATCH_PARENT,
-          )
-        settings.javaScriptEnabled = true
-        settings.domStorageEnabled = true
-        settings.loadWithOverviewMode = true
-        settings.useWideViewPort = true
-        settings.builtInZoomControls = true
-        settings.displayZoomControls = false
-        // Comment systems such as Disqus sign in through a popup window and keep the session in
-        // third-party cookies, so both are allowed here. Cookies persist across app restarts.
-        settings.javaScriptCanOpenWindowsAutomatically = true
-        settings.setSupportMultipleWindows(true)
-        val cookieManager = CookieManager.getInstance()
-        cookieManager.setAcceptCookie(true)
-        cookieManager.setAcceptThirdPartyCookies(this, true)
-        // Time of the user's last touch on the page, and of the moment the current page first
-        // showed content. Used to tell what the user did from what the page does on its own.
-        var lastUserTouchAt = 0L
-        var pageVisibleAt = 0L
-        fun touchedRecently() =
-          SystemClock.uptimeMillis() - lastUserTouchAt < USER_ACTION_WINDOW_MILLIS
-        webChromeClient =
-          FullscreenWebChromeClient(
-              context,
-              allowPopups = true,
-              allowJsDialogs = { touchedRecently() },
-            )
-            .also { tag = it }
-        webViewClient =
-          object : WebViewClient() {
-            override fun shouldOverrideUrlLoading(
-              view: WebView,
-              request: WebResourceRequest,
-            ): Boolean {
-              val scheme = request.url.scheme
-              if (scheme != "http" && scheme != "https") return true
-              // Some sites (ad-block walls, "you have been redirected" scripts) send the page to
-              // another site a few seconds after it has loaded, without the user doing anything.
-              // Once the article is on screen, such jumps to a different site are ignored.
-              // Server redirects and redirects while the page is still loading are kept, so
-              // shortened and tracking links still lead to the article.
-              if (
-                request.isForMainFrame &&
-                  !request.isRedirect &&
-                  !request.hasGesture() &&
-                  !touchedRecently() &&
-                  pageVisibleAt != 0L &&
-                  SystemClock.uptimeMillis() - pageVisibleAt > SETTLED_PAGE_MILLIS &&
-                  !isSameSite(view.url, request.url.host)
-              ) {
-                return true
-              }
-              return false
-            }
-
-            override fun onPageStarted(
-              view: WebView,
-              url: String?,
-              favicon: android.graphics.Bitmap?,
-            ) {
-              pageVisibleAt = 0L
-            }
-
-            override fun onPageCommitVisible(view: WebView, url: String?) {
-              if (pageVisibleAt == 0L) pageVisibleAt = SystemClock.uptimeMillis()
-              view.evaluateJavascript(MEDIA_POLICY_SCRIPT, null)
-              view.evaluateJavascript(IMAGE_TAP_SCRIPT, null)
-            }
-
-            override fun onPageFinished(view: WebView, url: String?) {
-              view.evaluateJavascript(MEDIA_POLICY_SCRIPT, null)
-              view.evaluateJavascript(IMAGE_TAP_SCRIPT, null)
-            }
-          }
-
-        val gestureDetector =
-          GestureDetector(
-            context,
-            object : GestureDetector.SimpleOnGestureListener() {
-              override fun onDoubleTap(e: MotionEvent): Boolean {
-                hapticFeedback.performHapticFeedback(HapticFeedbackType.LongPress)
-                currentOnDoubleTap()
-                return true
-              }
-            },
-          )
-        // A tap on an image opens it in the app's image viewer (full width, pinch to zoom)
-        // instead of the site's own lightbox.
-        addJavascriptInterface(
-          object {
-            @JavascriptInterface
-            fun openImage(url: String) {
-              if (!url.startsWith("http://") && !url.startsWith("https://")) return
-              post { currentOnImageClick(ImageClickEvent(imageUrl = url)) }
-            }
-          },
-          IMAGE_TAP_INTERFACE,
-        )
-
-        // Long press on an image or a video opens the same menu as in the RSS view (save, share,
-        // copy link). Images are found by the WebView itself; videos are looked up in the page.
-        val verticalLockSlop = ViewConfiguration.get(context).scaledTouchSlop.toFloat()
-        var lastTouchX = 0f
-        var lastTouchY = 0f
-        var lastMoveY = 0f
-        var lastMoveScrollY = 0
-        setOnLongClickListener { view ->
-          val onMediaLongPress = currentOnMediaLongPress ?: return@setOnLongClickListener false
-          val webView = view as WebView
-          val hit = webView.hitTestResult
-          val imageUrl =
-            hit.extra?.takeIf {
-              (hit.type == WebView.HitTestResult.IMAGE_TYPE ||
-                hit.type == WebView.HitTestResult.SRC_IMAGE_ANCHOR_TYPE) &&
-                (it.startsWith("http://") || it.startsWith("https://"))
-            }
-          if (imageUrl != null) {
-            onMediaLongPress(ReaderMedia.Image(imageUrl))
-            return@setOnLongClickListener true
-          }
-          val density = webView.resources.displayMetrics.density
-          val x = lastTouchX / density
-          val y = lastTouchY / density
-          webView.evaluateJavascript(videoAtPointScript(x, y)) { result ->
-            val videoUrl = result?.trim('"')?.takeIf { it.startsWith("http") }
-            if (videoUrl != null) onMediaLongPress(ReaderMedia.Video(videoUrl))
-          }
-          false
-        }
-        setOnScrollChangeListener { _, _, scrollY, _, oldScrollY ->
-          currentScrollReporter((scrollY - oldScrollY).toFloat())
-        }
-        setOnTouchListener { view, event ->
-          gestureDetector.onTouchEvent(event)
-          // While pinching, or while the page is zoomed in, keep the gesture in the page so the
-          // pager doesn't slide towards the previous or next article.
-          if (event.pointerCount >= 2 || (view as WebView).canZoomOut()) {
-            view.parent?.requestDisallowInterceptTouchEvent(true)
-          }
-          if (
-            event.actionMasked == MotionEvent.ACTION_DOWN ||
-              event.actionMasked == MotionEvent.ACTION_UP
-          ) {
-            lastUserTouchAt = SystemClock.uptimeMillis()
-          }
-          if (event.actionMasked == MotionEvent.ACTION_DOWN) {
-            lastTouchX = event.x
-            lastTouchY = event.y
-            lastMoveY = event.y
-            lastMoveScrollY = view.scrollY
-          }
-          // Swipes that don't scroll the page itself (a cookie banner or a dialog that locks the
-          // page, or a box with its own scroll) still hide and show the reader's bar, so whatever
-          // the page fixes at the bottom can be reached by swiping up on it.
-          if (event.actionMasked == MotionEvent.ACTION_MOVE && event.pointerCount == 1) {
-            if (view.scrollY == lastMoveScrollY) {
-              currentScrollReporter(lastMoveY - event.y)
-            }
-            lastMoveY = event.y
-            lastMoveScrollY = view.scrollY
-          }
-          // Once the finger has clearly moved up or down, the gesture is a scroll of the page:
-          // keep it here so a slight sideways drift doesn't switch article.
-          if (event.actionMasked == MotionEvent.ACTION_MOVE) {
-            val dx = abs(event.x - lastTouchX)
-            val dy = abs(event.y - lastTouchY)
-            if (dy > verticalLockSlop && dy > dx) {
-              view.parent?.requestDisallowInterceptTouchEvent(true)
-            }
-          }
-          // Tell the page about the touch from here as well: some sites stop touch events before
-          // they reach the media script, which would then take the user's tap on play for
-          // autoplay and pause the video.
-          if (
-            event.actionMasked == MotionEvent.ACTION_DOWN ||
-              event.actionMasked == MotionEvent.ACTION_UP
-          ) {
-            (view as WebView).evaluateJavascript(NATIVE_TOUCH_SCRIPT, null)
-          }
-          false
-        }
-
-        loadUrl(url)
-        webViewRef = this
-      }
+      val webView =
+        ReaderWebViewCache.take(url, context) ?: createReaderWebView(context).apply { loadUrl(url) }
+      canGoBack = webView.canGoBack()
+      webViewRef = webView
+      webView
     },
     onRelease = { webView ->
-      (webView.tag as? FullscreenWebChromeClient)?.release()
-      CookieManager.getInstance().flush()
-      webView.stopLoading()
-      webView.destroy()
+      webViewRef = null
+      ReaderWebViewCache.park(url, webView)
     },
   )
+}
+
+@SuppressLint("SetJavaScriptEnabled", "ClickableViewAccessibility")
+private fun createReaderWebView(context: Context): WebView {
+  val callbacks = ReaderWebCallbacks()
+  return WebView(context).apply {
+    layoutParams =
+      ViewGroup.LayoutParams(
+        ViewGroup.LayoutParams.MATCH_PARENT,
+        ViewGroup.LayoutParams.MATCH_PARENT,
+      )
+    settings.javaScriptEnabled = true
+    settings.domStorageEnabled = true
+    // Draw the page even while it's off screen, so it is already painted as it slides in.
+    settings.offscreenPreRaster = true
+    settings.loadWithOverviewMode = true
+    settings.useWideViewPort = true
+    settings.builtInZoomControls = true
+    settings.displayZoomControls = false
+    // Comment systems such as Disqus sign in through a popup window and keep the session in
+    // third-party cookies, so both are allowed here. Cookies persist across app restarts.
+    settings.javaScriptCanOpenWindowsAutomatically = true
+    settings.setSupportMultipleWindows(true)
+    val cookieManager = CookieManager.getInstance()
+    cookieManager.setAcceptCookie(true)
+    cookieManager.setAcceptThirdPartyCookies(this, true)
+    // Time of the user's last touch on the page, of their last tap (a touch that didn't scroll),
+    // and of the moment the current page first showed content. Used to tell what the user did from
+    // what the page does on its own.
+    var lastUserTouchAt = 0L
+    var lastUserTapAt = 0L
+    var pageVisibleAt = 0L
+    fun touchedRecently() = SystemClock.uptimeMillis() - lastUserTouchAt < USER_ACTION_WINDOW_MILLIS
+    fun tappedRecently() = SystemClock.uptimeMillis() - lastUserTapAt < USER_ACTION_WINDOW_MILLIS
+    val chromeClient =
+      FullscreenWebChromeClient(context, allowPopups = true, allowJsDialogs = { touchedRecently() })
+    webChromeClient = chromeClient
+    tag = ReaderWebViewTag(chromeClient, callbacks)
+    // Downloads started by the page (for example from a video's own menu) go to Downloads/Bramante.
+    setDownloadListener { downloadUrl, userAgent, contentDisposition, mimeType, _ ->
+      MediaDownloads.enqueue(context, downloadUrl, userAgent, contentDisposition, mimeType)
+    }
+    webViewClient =
+      object : WebViewClient() {
+        override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
+          val scheme = request.url.scheme
+          if (scheme != "http" && scheme != "https") {
+            // App links (intent://, x-app schemes) go to the installed app when the user tapped;
+            // the page's own fallback web address loads otherwise.
+            if (request.hasGesture() || tappedRecently()) {
+              ExternalLinks.openAppLink(context, request.url.toString())?.let(view::loadUrl)
+            }
+            return true
+          }
+          // Links to X, Instagram and the like open in their app when it's installed.
+          if (
+            request.isForMainFrame &&
+              (request.hasGesture() || tappedRecently()) &&
+              ExternalLinks.isAppSite(request.url.toString()) &&
+              ExternalLinks.openInNativeApp(context, request.url.toString())
+          ) {
+            return true
+          }
+          // Error pages of anti ad-block scripts (they load when their ad server is blocked by
+          // DNS and send the reader away from the article). Never followed.
+          if (request.isForMainFrame && isAdBlockWallHost(request.url.host)) return true
+          // Some sites (ad-block walls, "you have been redirected" scripts) send the page to
+          // another site a few seconds after it has loaded, without the user doing anything.
+          // Once the article is on screen, such jumps to a different site are ignored unless the
+          // user just tapped something. Scrolling doesn't count as a tap. Server redirects and
+          // redirects while the page is still loading are kept, so shortened and tracking links
+          // still lead to the article.
+          if (
+            request.isForMainFrame &&
+              !request.isRedirect &&
+              !request.hasGesture() &&
+              !tappedRecently() &&
+              pageVisibleAt != 0L &&
+              SystemClock.uptimeMillis() - pageVisibleAt > SETTLED_PAGE_MILLIS &&
+              !isSameSite(view.url, request.url.host)
+          ) {
+            return true
+          }
+          return false
+        }
+
+        override fun onPageStarted(view: WebView, url: String?, favicon: Bitmap?) {
+          pageVisibleAt = 0L
+        }
+
+        override fun onPageCommitVisible(view: WebView, url: String?) {
+          if (pageVisibleAt == 0L) pageVisibleAt = SystemClock.uptimeMillis()
+          view.evaluateJavascript(MEDIA_POLICY_SCRIPT, null)
+          view.evaluateJavascript(IMAGE_TAP_SCRIPT, null)
+          reportPageColor(view)
+        }
+
+        override fun onPageFinished(view: WebView, url: String?) {
+          view.evaluateJavascript(MEDIA_POLICY_SCRIPT, null)
+          view.evaluateJavascript(IMAGE_TAP_SCRIPT, null)
+          reportPageColor(view)
+          callbacks.onPageLoaded()
+        }
+
+        private fun reportPageColor(view: WebView) {
+          view.evaluateJavascript(PAGE_COLOR_SCRIPT) { result ->
+            val parts = result?.trim('"')?.split(",")?.mapNotNull { it.trim().toIntOrNull() }
+            if (parts != null && parts.size == 3) {
+              callbacks.onPageColor(android.graphics.Color.rgb(parts[0], parts[1], parts[2]))
+            }
+          }
+        }
+
+        override fun doUpdateVisitedHistory(view: WebView, url: String?, isReload: Boolean) {
+          callbacks.onHistoryChanged(view)
+        }
+
+        override fun onReceivedError(
+          view: WebView,
+          request: WebResourceRequest,
+          error: WebResourceError,
+        ) {
+          val kind =
+            when (error.errorCode) {
+              ERROR_TIMEOUT -> NetworkErrorKind.Timeout
+              ERROR_CONNECT -> NetworkErrorKind.Connection
+              ERROR_FAILED_SSL_HANDSHAKE -> NetworkErrorKind.Tls
+              else -> NetworkErrorKind.Other
+            }
+          networkBlockDetector.onLoadFailed(
+            url = request.url.toString(),
+            isMainFrame = request.isForMainFrame,
+            kind = kind,
+          )
+        }
+      }
+
+    val gestureDetector =
+      GestureDetector(
+        context,
+        object : GestureDetector.SimpleOnGestureListener() {
+          override fun onDoubleTap(e: MotionEvent): Boolean {
+            callbacks.onHaptic()
+            callbacks.onDoubleTap()
+            return true
+          }
+        },
+      )
+    // A tap on an image opens it in the app's image viewer (full width, pinch to zoom) instead of
+    // the site's own lightbox.
+    addJavascriptInterface(
+      object {
+        @JavascriptInterface
+        fun openImage(url: String) {
+          if (!url.startsWith("http://") && !url.startsWith("https://")) return
+          post { callbacks.onImageClick(ImageClickEvent(imageUrl = url)) }
+        }
+      },
+      IMAGE_TAP_INTERFACE,
+    )
+
+    // Holding a playing video plays it at double speed until the finger lifts.
+    val density = resources.displayMetrics.density
+    val holdToFastForward =
+      HoldToFastForward(
+        view = this,
+        onHold = { x, y, engage ->
+          evaluateJavascript(fastForwardStartScript(x / density, y / density)) { result ->
+            if (result?.trim('"') == "1") engage()
+          }
+        },
+        onRelease = { evaluateJavascript(FAST_FORWARD_END_SCRIPT, null) },
+      )
+
+    // Long press on an image or a paused video opens the same menu as in the RSS view (save,
+    // share, copy link). Images are found by the WebView itself; videos are looked up in the page.
+    val verticalLockSlop = ViewConfiguration.get(context).scaledTouchSlop.toFloat()
+    var lastTouchX = 0f
+    var lastTouchY = 0f
+    var lastMoveY = 0f
+    var lastMoveScrollY = 0
+    var movedSinceDown = false
+    setOnLongClickListener { view ->
+      val onMediaLongPress = callbacks.onMediaLongPress ?: return@setOnLongClickListener false
+      val webView = view as WebView
+      val hit = webView.hitTestResult
+      val imageUrl =
+        hit.extra?.takeIf {
+          (hit.type == WebView.HitTestResult.IMAGE_TYPE ||
+            hit.type == WebView.HitTestResult.SRC_IMAGE_ANCHOR_TYPE) &&
+            (it.startsWith("http://") || it.startsWith("https://"))
+        }
+      if (imageUrl != null) {
+        onMediaLongPress(ReaderMedia.Image(imageUrl))
+        return@setOnLongClickListener true
+      }
+      val x = lastTouchX / density
+      val y = lastTouchY / density
+      webView.evaluateJavascript(videoAtPointScript(x, y)) { result ->
+        val videoUrl = result?.trim('"')?.takeIf { it.startsWith("http") }
+        if (videoUrl != null && !holdToFastForward.isEngaged) {
+          onMediaLongPress(ReaderMedia.Video(videoUrl))
+        }
+      }
+      false
+    }
+    setOnScrollChangeListener { _, _, scrollY, _, oldScrollY ->
+      callbacks.scrollReporter((scrollY - oldScrollY).toFloat())
+    }
+    setOnTouchListener { view, event ->
+      if (holdToFastForward.onTouchEvent(event)) {
+        cancelTouch(view, event)
+        return@setOnTouchListener true
+      }
+      gestureDetector.onTouchEvent(event)
+      // While pinching, or while the page is zoomed in, keep the gesture in the page so the pager
+      // doesn't slide towards the previous or next article.
+      if (event.pointerCount >= 2 || (view as WebView).canZoomOut()) {
+        view.parent?.requestDisallowInterceptTouchEvent(true)
+      }
+      if (event.actionMasked == MotionEvent.ACTION_DOWN) {
+        lastUserTouchAt = SystemClock.uptimeMillis()
+        lastTouchX = event.x
+        lastTouchY = event.y
+        lastMoveY = event.rawY
+        lastMoveScrollY = view.scrollY
+        movedSinceDown = false
+      }
+      if (event.actionMasked == MotionEvent.ACTION_UP) {
+        lastUserTouchAt = SystemClock.uptimeMillis()
+        if (!movedSinceDown) lastUserTapAt = lastUserTouchAt
+      }
+      // Swipes that don't scroll the page itself (a cookie banner or a dialog that locks the page,
+      // or a box with its own scroll) still hide and show the reader's bar, so whatever the page
+      // fixes at the bottom can be reached by swiping up on it.
+      if (event.actionMasked == MotionEvent.ACTION_MOVE && event.pointerCount == 1) {
+        if (view.scrollY == lastMoveScrollY) {
+          callbacks.scrollReporter(lastMoveY - event.rawY)
+        }
+        lastMoveY = event.rawY
+        lastMoveScrollY = view.scrollY
+      }
+      // Once the finger has clearly moved up or down, the gesture is a scroll of the page: keep it
+      // here so a slight sideways drift doesn't switch article.
+      if (event.actionMasked == MotionEvent.ACTION_MOVE) {
+        val dx = abs(event.x - lastTouchX)
+        val dy = abs(event.y - lastTouchY)
+        if (dx > verticalLockSlop || dy > verticalLockSlop) movedSinceDown = true
+        if (dy > verticalLockSlop && dy > dx) {
+          view.parent?.requestDisallowInterceptTouchEvent(true)
+        }
+      }
+      // Tell the page about the touch from here as well: some sites stop touch events before they
+      // reach the media script, which would then take the user's tap on play for autoplay and
+      // pause the video.
+      if (
+        event.actionMasked == MotionEvent.ACTION_DOWN || event.actionMasked == MotionEvent.ACTION_UP
+      ) {
+        (view as WebView).evaluateJavascript(NATIVE_TOUCH_SCRIPT, null)
+      }
+      false
+    }
+  }
+}
+
+// Hosts of the error pages that anti ad-block scripts open when their ad server can't be reached.
+private val AD_BLOCK_WALL_HOSTS = setOf("error-report.com")
+
+private fun isAdBlockWallHost(host: String?): Boolean {
+  if (host == null) return false
+  val site = siteOf(host)
+  return site in AD_BLOCK_WALL_HOSTS
 }
 
 // How long after a touch a navigation or a page dialog still counts as the user's doing.
@@ -305,13 +523,40 @@ private fun videoAtPointScript(x: Float, y: Float): String =
       if (n instanceof HTMLVideoElement) v = n;
       else if (n.querySelector) v = n.querySelector('video');
     }
-    if (!v) return '';
+    if (!v || !v.paused) return '';
     var src = v.currentSrc || v.src;
     if (!src) { var s = v.querySelector('source[src]'); if (s) src = s.src; }
     return src && /^https?:/.test(src) ? src : '';
   })();
   """
     .trimIndent()
+
+private fun fastForwardStartScript(x: Float, y: Float): String =
+  """
+  (function() {
+    var el = document.elementFromPoint($x, $y);
+    var v = null;
+    for (var n = el; n && !v; n = n.parentElement) {
+      if (n instanceof HTMLVideoElement) v = n;
+      else if (n.querySelector) v = n.querySelector('video');
+    }
+    if (!v) {
+      var all = document.querySelectorAll('video');
+      for (var i = 0; i < all.length && !v; i++) {
+        var r = all[i].getBoundingClientRect();
+        if ($x >= r.left && $x <= r.right && $y >= r.top && $y <= r.bottom) v = all[i];
+      }
+    }
+    if (!v || v.paused) return '';
+    window.__bramanteFast = { video: v, rate: v.playbackRate || 1 };
+    v.playbackRate = 2;
+    return '1';
+  })();
+  """
+    .trimIndent()
+
+private const val FAST_FORWARD_END_SCRIPT =
+  "(function(){var f=window.__bramanteFast;if(f){f.video.playbackRate=f.rate;window.__bramanteFast=null;}})();"
 
 private const val IMAGE_TAP_INTERFACE = "BramanteImages"
 
@@ -343,6 +588,120 @@ private val IMAGE_TAP_SCRIPT =
   """
     .trimIndent()
 
+// The colour the page paints at its top (its theme-color, else the background of the header or of
+// the page), as "r,g,b", so the reader's top bar can blend with it. Empty when it can't tell.
+private val PAGE_COLOR_SCRIPT =
+  """
+  (function() {
+    function rgb(c) {
+      var m = c && c.match(/rgba?\(([^)]+)\)/);
+      if (!m) return null;
+      var p = m[1].split(',').map(function(x) { return parseFloat(x); });
+      if (p.length > 3 && p[3] < 0.9) return null;
+      return [Math.round(p[0]), Math.round(p[1]), Math.round(p[2])];
+    }
+    function css(c) {
+      var d = document.createElement('div');
+      d.style.color = c;
+      document.body.appendChild(d);
+      var v = getComputedStyle(d).color;
+      d.remove();
+      return v;
+    }
+    var meta = document.querySelector('meta[name="theme-color"]');
+    var c = meta && meta.content ? rgb(css(meta.content)) : null;
+    if (!c) {
+      var el = document.elementFromPoint(window.innerWidth / 2, 2);
+      while (el && !c) { c = rgb(getComputedStyle(el).backgroundColor); el = el.parentElement; }
+    }
+    if (!c) c = rgb(getComputedStyle(document.body).backgroundColor);
+    if (!c) c = rgb(getComputedStyle(document.documentElement).backgroundColor);
+    if (!c) c = [255, 255, 255];
+    return c.join(',');
+  })();
+  """
+    .trimIndent()
+
+private const val TRANSLATION_CHUNK = 40
+
+/**
+ * Translates the text of the page shown, a chunk at a time from the top so the start of the page
+ * changes first. Returns false when nothing was translated (already Spanish, unknown language or
+ * the translator failed), after telling the user why.
+ */
+private suspend fun translateWebPage(webView: WebView): Boolean {
+  val raw = webView.evaluate(COLLECT_TEXT_SCRIPT) ?: return false
+  val texts =
+    try {
+      val array = JSONArray(raw)
+      List(array.length()) { array.getString(it) }
+    } catch (e: Exception) {
+      return false
+    }
+  if (texts.isEmpty()) return false
+  val sample = texts.take(TRANSLATION_CHUNK).joinToString(" ")
+  var start = 0
+  for (chunk in texts.chunked(TRANSLATION_CHUNK)) {
+    when (val outcome = translateToSpanish(texts = chunk, languageSample = sample)) {
+      is TranslationOutcome.Translated -> {
+        val translated = JSONArray(outcome.texts).toString()
+        webView.evaluateJavascript("($APPLY_TRANSLATION_FUNCTION)($start, $translated);", null)
+      }
+      TranslationOutcome.AlreadyInTargetLanguage -> {
+        webView.toast(getString(Res.string.readerTranslationAlreadySpanish))
+        return false
+      }
+      TranslationOutcome.UnsupportedLanguage -> {
+        webView.toast(getString(Res.string.readerTranslationUnsupported))
+        return false
+      }
+      TranslationOutcome.Unavailable,
+      is TranslationOutcome.Failed -> {
+        webView.toast(getString(Res.string.readerTranslationFailed))
+        return start > 0
+      }
+    }
+    start += chunk.size
+  }
+  return true
+}
+
+private fun WebView.toast(message: String) {
+  android.widget.Toast.makeText(context, message, android.widget.Toast.LENGTH_SHORT).show()
+}
+
+private suspend fun WebView.evaluate(script: String): String? =
+  suspendCancellableCoroutine { continuation ->
+    evaluateJavascript(script) { result -> if (continuation.isActive) continuation.resume(result) }
+  }
+
+private const val RESTORE_TRANSLATION_FUNCTION =
+  "function(){var st=window.__bramanteTr;if(!st)return;" +
+    "for(var i=0;i<st.nodes.length;i++){st.nodes[i].nodeValue=st.orig[i];}" +
+    "window.__bramanteTr=null;}"
+
+private const val RESTORE_TRANSLATION_SCRIPT = "($RESTORE_TRANSLATION_FUNCTION)();"
+
+// Text of the page in reading order, leaving out scripts, code and form fields. The nodes are kept
+// with their original text so the translation can be put in place and undone.
+private const val COLLECT_TEXT_SCRIPT =
+  "(function(){($RESTORE_TRANSLATION_FUNCTION)();" +
+    "if(!document.body)return [];" +
+    "var skip=/^(SCRIPT|STYLE|NOSCRIPT|CODE|PRE|TEXTAREA|SVG)$/i;" +
+    "var w=document.createTreeWalker(document.body,NodeFilter.SHOW_TEXT,{acceptNode:function(n){" +
+    "var t=n.nodeValue;if(!t||!/[A-Za-z\u00C0-\u024F]{2}/.test(t))return 2;" +
+    "for(var p=n.parentElement;p;p=p.parentElement){if(skip.test(p.tagName))return 2;}" +
+    "return 1;}});" +
+    "var nodes=[],texts=[];" +
+    "while(w.nextNode()&&nodes.length<3000){nodes.push(w.currentNode);texts.push(w.currentNode.nodeValue.trim());}" +
+    "window.__bramanteTr={nodes:nodes,orig:nodes.map(function(n){return n.nodeValue;})};" +
+    "return texts;})();"
+
+private const val APPLY_TRANSLATION_FUNCTION =
+  "function(start,arr){var st=window.__bramanteTr;if(!st)return;" +
+    "for(var i=0;i<arr.length;i++){var n=st.nodes[start+i];if(!n)continue;" +
+    "var o=st.orig[start+i];n.nodeValue=o.match(/^\\s*/)[0]+arr[i]+o.match(/\\s*$/)[0];}}"
+
 private const val NATIVE_TOUCH_SCRIPT = "window.__bramanteNativeTouch = Date.now();"
 
 private const val PAUSE_MEDIA_SCRIPT =
@@ -365,6 +724,37 @@ private val MEDIA_POLICY_SCRIPT =
       return Date.now() - Math.max(lastTouch, window.__bramanteNativeTouch || 0);
     }
     function isGifLike(v) { return v.loop && !v.controls && v.muted; }
+    // The video controls' three-dot menu (download, speed, picture-in-picture) can't be closed in
+    // the WebView once open, so it is emptied: the button then goes away. Download and 2x are in
+    // the app's own long-press and hold gestures.
+    function trimControls(v) {
+      if (!(v instanceof HTMLVideoElement) || v.dataset.bramanteTrimmed) return;
+      v.dataset.bramanteTrimmed = '1';
+      try {
+        if (v.controlsList) {
+          ['nodownload', 'noplaybackrate', 'noremoteplayback'].forEach(function(t) {
+            v.controlsList.add(t);
+          });
+        }
+        v.disablePictureInPicture = true;
+        v.disableRemotePlayback = true;
+      } catch (e) {}
+    }
+    document.querySelectorAll('video').forEach(trimControls);
+    ['loadedmetadata', 'play', 'pointerdown'].forEach(function(t) {
+      document.addEventListener(t, function(e) { trimControls(e.target); }, true);
+    });
+    try {
+      new MutationObserver(function(list) {
+        list.forEach(function(m) {
+          m.addedNodes.forEach(function(n) {
+            if (n.nodeType !== 1) return;
+            if (n.tagName === 'VIDEO') trimControls(n);
+            else if (n.querySelectorAll) n.querySelectorAll('video').forEach(trimControls);
+          });
+        });
+      }).observe(document.documentElement, { childList: true, subtree: true });
+    } catch (e) {}
     document.addEventListener('play', function(e) {
       var v = e.target;
       if (!(v instanceof HTMLMediaElement)) return;

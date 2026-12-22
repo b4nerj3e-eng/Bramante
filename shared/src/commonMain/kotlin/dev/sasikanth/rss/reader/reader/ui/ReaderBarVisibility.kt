@@ -140,6 +140,7 @@ enum class ReaderBarPosition(val key: String) {
  */
 internal fun Modifier.readerBarDrag(
   dragOffset: MutableState<Offset>,
+  dropTarget: MutableState<ReaderBarPosition?>,
   onDrop: (ReaderBarPosition) -> Unit,
 ): Modifier = composed {
   val coordinates = remember { arrayOfNulls<LayoutCoordinates>(1) }
@@ -166,6 +167,18 @@ internal fun Modifier.readerBarDrag(
         if (cancelled != null) return@awaitEachGesture
 
         hapticFeedback.performHapticFeedback(HapticFeedbackType.LongPress)
+        fun targetFor(layout: LayoutCoordinates?): ReaderBarPosition? {
+          if (layout == null || !layout.isAttached) return null
+          val rootWidth = layout.findRootCoordinates().size.width.toFloat()
+          val centerX = layout.boundsInRoot().center.x
+          return when {
+            rootWidth <= 0f -> null
+            centerX < rootWidth / 3f -> ReaderBarPosition.Left
+            centerX > rootWidth * 2f / 3f -> ReaderBarPosition.Right
+            else -> ReaderBarPosition.Bottom
+          }
+        }
+        dropTarget.value = targetFor(coordinates[0])
         while (true) {
           val change =
             awaitPointerEvent(PointerEventPass.Initial).changes.firstOrNull { it.id == down.id }
@@ -176,21 +189,15 @@ internal fun Modifier.readerBarDrag(
           }
           dragOffset.value += change.positionChange()
           change.consume()
+          val newTarget = targetFor(coordinates[0])
+          if (newTarget != dropTarget.value) {
+            dropTarget.value = newTarget
+            hapticFeedback.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+          }
         }
 
-        val target =
-          coordinates[0]
-            ?.takeIf { it.isAttached }
-            ?.let { layout ->
-              val rootWidth = layout.findRootCoordinates().size.width.toFloat()
-              val centerX = layout.boundsInRoot().center.x
-              when {
-                rootWidth <= 0f -> null
-                centerX < rootWidth / 3f -> ReaderBarPosition.Left
-                centerX > rootWidth * 2f / 3f -> ReaderBarPosition.Right
-                else -> ReaderBarPosition.Bottom
-              }
-            }
+        val target = targetFor(coordinates[0])
+        dropTarget.value = null
         dragOffset.value = Offset.Zero
         if (target != null) {
           hapticFeedback.performHapticFeedback(HapticFeedbackType.TextHandleMove)

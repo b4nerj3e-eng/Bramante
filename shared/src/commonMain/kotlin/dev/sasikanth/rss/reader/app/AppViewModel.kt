@@ -37,6 +37,7 @@ import dev.sasikanth.rss.reader.data.sync.SyncCoordinator
 import dev.sasikanth.rss.reader.data.sync.auth.OAuthManager
 import dev.sasikanth.rss.reader.data.utils.PostsFilterUtils
 import dev.sasikanth.rss.reader.debug.toKermitSeverity
+import dev.sasikanth.rss.reader.network.networkBlockDetector
 import dev.sasikanth.rss.reader.platform.LinkHandler
 import dev.sasikanth.rss.reader.reader.ReaderScreenArgs
 import dev.sasikanth.rss.reader.reader.ReaderScreenArgs.FromScreen
@@ -142,6 +143,19 @@ class AppViewModel(
 
     settingsRepository.postListStyle
       .onEach { postListStyle -> _state.update { it.copy(postListStyle = postListStyle) } }
+      .launchIn(viewModelScope)
+
+    combine(
+        settingsRepository.vpnAssist,
+        settingsRepository.vpnTunnel,
+        settingsRepository.vpnDisconnectHours,
+      ) { enabled, tunnel, hours ->
+        networkBlockDetector.configure(
+          enabled = enabled,
+          tunnelName = tunnel,
+          disconnectAfterHours = hours,
+        )
+      }
       .launchIn(viewModelScope)
 
     if (appInfo.isDebugBuild) {

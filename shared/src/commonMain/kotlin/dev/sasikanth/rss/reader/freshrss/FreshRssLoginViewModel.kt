@@ -74,14 +74,28 @@ class FreshRssLoginViewModel(
     viewModelScope.launch(dispatchersProvider.io) {
       _state.update { it.copy(isLoading = true, error = null) }
       try {
-        val endpoint = state.value.url.ensureTrailingSlash()
         val username = state.value.username.trim()
         val password = state.value.password.trim()
 
-        val token =
-          freshRssSource
-            .login(endpoint = endpoint, username = username, password = password)
-            ?.trim()
+        // People usually type the server's address, not the API one: try the URL as given and then
+        // the usual Google Reader API paths under it.
+        val candidates = freshRssEndpointCandidates(state.value.url)
+        var endpoint = candidates.first()
+        var token: String? = null
+        for (candidate in candidates) {
+          endpoint = candidate
+          token =
+            try {
+              freshRssSource
+                .login(endpoint = candidate, username = username, password = password)
+                ?.trim()
+                ?.takeIf { it.isNotBlank() }
+            } catch (e: Exception) {
+              if (candidate == candidates.last()) throw e
+              null
+            }
+          if (token != null) break
+        }
 
         if (token != null) {
           val userInfo = freshRssSource.userInfo(endpoint, token)
@@ -191,4 +205,10 @@ sealed interface FreshRssLoginEvent {
   data object OnConfirmClearDataClicked : FreshRssLoginEvent
 
   data object OnConfirmationDismissed : FreshRssLoginEvent
+}
+
+internal fun freshRssEndpointCandidates(url: String): List<String> {
+  val base = url.trim().let { if (it.contains("://")) it else "https://$it" }.ensureTrailingSlash()
+  if (base.contains("greader.php")) return listOf(base)
+  return listOf(base, "${base}api/greader.php/", "${base}p/api/greader.php/").distinct()
 }

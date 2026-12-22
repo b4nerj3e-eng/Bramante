@@ -681,6 +681,7 @@ internal fun Modifier.verticalAlphaEdgeFade(
   fadeColor: Color = LocalEdgeFadeSurfaceColor.current,
   fadeColorProvider: (() -> Color)? = null,
   useAlphaCutoutTopProvider: (() -> Boolean)? = null,
+  topFadeSizeProvider: (() -> Pair<Float, Float>)? = null,
 ): Modifier {
   val colorScheme = AppTheme.colorScheme
   val resolvedFadeColorProvider =
@@ -716,6 +717,7 @@ internal fun Modifier.verticalAlphaEdgeFade(
         bottomAlphaProvider = bottomAlphaProvider,
         fadeColorProvider = resolvedFadeColorProvider,
         useAlphaCutoutTopProvider = useAlphaCutoutTopProvider,
+        topFadeSizeProvider = topFadeSizeProvider,
       )
     )
 }
@@ -728,6 +730,7 @@ private class VerticalEdgeFadeElement(
   private val bottomAlphaProvider: () -> Float,
   private val fadeColorProvider: () -> Color,
   private val useAlphaCutoutTopProvider: (() -> Boolean)?,
+  private val topFadeSizeProvider: (() -> Pair<Float, Float>)? = null,
 ) : ModifierNodeElement<VerticalEdgeFadeNode>() {
   override fun create(): VerticalEdgeFadeNode =
     VerticalEdgeFadeNode(
@@ -738,6 +741,7 @@ private class VerticalEdgeFadeElement(
       bottomAlphaProvider = bottomAlphaProvider,
       fadeColorProvider = fadeColorProvider,
       useAlphaCutoutTopProvider = useAlphaCutoutTopProvider,
+      topFadeSizeProvider = topFadeSizeProvider,
     )
 
   override fun update(node: VerticalEdgeFadeNode) {
@@ -748,6 +752,7 @@ private class VerticalEdgeFadeElement(
     node.bottomAlphaProvider = bottomAlphaProvider
     node.fadeColorProvider = fadeColorProvider
     node.useAlphaCutoutTopProvider = useAlphaCutoutTopProvider
+    node.topFadeSizeProvider = topFadeSizeProvider
   }
 
   override fun InspectorInfo.inspectableProperties() {
@@ -763,7 +768,8 @@ private class VerticalEdgeFadeElement(
       bottomFadeHeightPx == other.bottomFadeHeightPx &&
       bottomAlphaProvider == other.bottomAlphaProvider &&
       fadeColorProvider == other.fadeColorProvider &&
-      useAlphaCutoutTopProvider == other.useAlphaCutoutTopProvider
+      useAlphaCutoutTopProvider == other.useAlphaCutoutTopProvider &&
+      topFadeSizeProvider == other.topFadeSizeProvider
   }
 
   override fun hashCode(): Int {
@@ -774,6 +780,7 @@ private class VerticalEdgeFadeElement(
     result = 31 * result + bottomAlphaProvider.hashCode()
     result = 31 * result + fadeColorProvider.hashCode()
     result = 31 * result + (useAlphaCutoutTopProvider?.hashCode() ?: 0)
+    result = 31 * result + (topFadeSizeProvider?.hashCode() ?: 0)
     return result
   }
 }
@@ -786,6 +793,7 @@ private class VerticalEdgeFadeNode(
   var bottomAlphaProvider: () -> Float,
   var fadeColorProvider: () -> Color,
   var useAlphaCutoutTopProvider: (() -> Boolean)?,
+  var topFadeSizeProvider: (() -> Pair<Float, Float>)?,
 ) : Modifier.Node(), DrawModifierNode {
   private val cache = EdgeFadeBrushCache()
 
@@ -797,6 +805,9 @@ private class VerticalEdgeFadeNode(
     val bottomAlpha = bottomAlphaProvider().coerceIn(0f, 1f)
     val surfaceColor = fadeColorProvider()
 
+    val topSize = topFadeSizeProvider?.invoke()
+    val topFadeSolidPx = topSize?.first ?: topFadeSolidPx
+    val topFadeDistancePx = topSize?.second ?: topFadeDistancePx
     val topTotal = (topFadeSolidPx + topFadeDistancePx).coerceAtLeast(0f)
     if (topAlpha > 0.001f && topTotal > 0f) {
       val useAlphaTop = useAlphaCutoutTopProvider?.invoke() == true

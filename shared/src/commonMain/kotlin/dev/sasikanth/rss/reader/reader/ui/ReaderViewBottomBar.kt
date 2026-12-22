@@ -94,6 +94,7 @@ import dev.sasikanth.rss.reader.app.LocalSnackbarHostState
 import dev.sasikanth.rss.reader.components.ActionTooltip
 import dev.sasikanth.rss.reader.components.image.AsyncImage
 import dev.sasikanth.rss.reader.reader.page.ReaderTranslation
+import dev.sasikanth.rss.reader.reader.page.ui.ReaderWebPages
 import dev.sasikanth.rss.reader.resources.icons.ArticleShortcut
 import dev.sasikanth.rss.reader.resources.icons.Bookmark
 import dev.sasikanth.rss.reader.resources.icons.Bookmarked
@@ -155,9 +156,14 @@ private val PillContentCrossfadeSpec = FloatingEnterEffectSpec
 
 @Immutable
 internal sealed interface ReaderPillMode {
-  data class Article(val loadFullArticle: Boolean) : ReaderPillMode
+  data class Article(
+    val loadFullArticle: Boolean,
+    val canLoadFullArticle: Boolean = true,
+    val isWebView: Boolean = false,
+  ) : ReaderPillMode
 
-  data class PodcastUtility(val showFullArticle: Boolean) : ReaderPillMode
+  data class PodcastUtility(val showFullArticle: Boolean, val canLoadFullArticle: Boolean = true) :
+    ReaderPillMode
 
   data class PodcastMiniPlayer(
     val coverUrl: String?,
@@ -204,7 +210,8 @@ internal fun ReaderActionPill(
     remember(postLink, shareHandler, snackbarHostState, linkCopiedLabel) {
       {
         coroutineScope.launch {
-          if (shareHandler.share(postLink) == ShareResult.CopiedToClipboard) {
+          val link = ReaderWebPages.currentUrl(postLink)
+          if (shareHandler.share(link) == ShareResult.CopiedToClipboard) {
             snackbarHostState.showSnackbar(linkCopiedLabel)
           }
         }
@@ -314,63 +321,106 @@ internal fun ReaderActionPill(
       }
     }
 
-    Spacer(Modifier.width(4.dp))
+    val isWebView = mode is ReaderPillMode.Article && mode.isWebView
+    val readToggle: @Composable () -> Unit = {
+      if (onToggleReadClick != null) {
+        PillIconButton(
+          label = stringResource(if (postRead) Res.string.markAsUnRead else Res.string.markAsRead),
+          icon = if (postRead) TwineIcons.VisibilityOff else TwineIcons.Visibility,
+          onClick = onToggleReadClick,
+          contentColor = { colorScheme.onSurfaceVariant },
+        )
+      }
+    }
 
-    val centerLabel =
-      when (mode) {
-        is ReaderPillMode.Article -> stringResource(Res.string.cdLoadFullArticle)
-        is ReaderPillMode.PodcastUtility ->
-          stringResource(
-            if (mode.showFullArticle) {
-              Res.string.readerCollapseEpisodePage
-            } else {
-              Res.string.readerLoadEpisodePage
-            }
-          )
-        is ReaderPillMode.PodcastMiniPlayer ->
-          stringResource(if (mode.isPlaying) Res.string.pause else Res.string.play)
-        ReaderPillMode.Video -> stringResource(Res.string.cdWatchVideo)
+    if (isWebView) {
+      // The web view has no full article, so its slot shares the page shown instead. It keeps the
+      // same size as in the RSS view so the bar doesn't change width when switching views.
+      Spacer(Modifier.width(4.dp))
+      val shareLabel = stringResource(Res.string.share)
+      ActionTooltip(label = shareLabel) {
+        BottomBarToggleIconButton(
+          label = shareLabel,
+          icon = TwineIcons.Share,
+          onClick = onShareClick,
+          verticalPadding = { toggleVerticalPaddingState.value },
+          backgroundColor = { colorScheme.surfaceContainerHighest },
+          contentColor = { colorScheme.onSurface },
+          minWidth = { toggleWidthState.value },
+        )
       }
-    val centerIcon =
-      when (mode) {
-        is ReaderPillMode.Article,
-        is ReaderPillMode.PodcastUtility -> TwineIcons.ArticleShortcut
-        is ReaderPillMode.PodcastMiniPlayer ->
-          if (mode.isPlaying) TwineIcons.Pause else TwineIcons.Play
-        ReaderPillMode.Video -> TwineIcons.Play
-      }
-    val centerOnClick =
-      when (mode) {
-        is ReaderPillMode.Article,
-        is ReaderPillMode.PodcastUtility -> loadFullArticleClick
-        is ReaderPillMode.PodcastMiniPlayer -> onMiniPlayPauseClick
-        ReaderPillMode.Video -> watchVideoClick
-      }
-    val showProgress = mode is ReaderPillMode.PodcastMiniPlayer && mode.isBuffering
+    } else {
+      Spacer(Modifier.width(4.dp))
 
-    ActionTooltip(label = centerLabel) {
-      BottomBarToggleIconButton(
-        label = centerLabel,
-        icon = centerIcon,
-        onClick = centerOnClick,
-        verticalPadding = { toggleVerticalPaddingState.value },
-        backgroundColor = {
-          lerpColor(
-            colorScheme.surfaceContainerHighest,
-            colorScheme.primaryContainer,
-            toggleProgressState.value,
-          )
-        },
-        contentColor = {
-          lerpColor(
-            colorScheme.onSurface,
-            colorScheme.onPrimaryContainer,
-            toggleProgressState.value,
-          )
-        },
-        minWidth = { toggleWidthState.value },
-        showProgress = showProgress,
-      )
+      val isCenterEnabled =
+        when (mode) {
+          is ReaderPillMode.Article -> mode.canLoadFullArticle
+          is ReaderPillMode.PodcastUtility -> mode.canLoadFullArticle
+          is ReaderPillMode.PodcastMiniPlayer,
+          ReaderPillMode.Video -> true
+        }
+
+      val centerLabel =
+        when (mode) {
+          is ReaderPillMode.Article -> stringResource(Res.string.cdLoadFullArticle)
+          is ReaderPillMode.PodcastUtility ->
+            stringResource(
+              if (mode.showFullArticle) {
+                Res.string.readerCollapseEpisodePage
+              } else {
+                Res.string.readerLoadEpisodePage
+              }
+            )
+          is ReaderPillMode.PodcastMiniPlayer ->
+            stringResource(if (mode.isPlaying) Res.string.pause else Res.string.play)
+          ReaderPillMode.Video -> stringResource(Res.string.cdWatchVideo)
+        }
+      val centerIcon =
+        when (mode) {
+          is ReaderPillMode.Article,
+          is ReaderPillMode.PodcastUtility -> TwineIcons.ArticleShortcut
+          is ReaderPillMode.PodcastMiniPlayer ->
+            if (mode.isPlaying) TwineIcons.Pause else TwineIcons.Play
+          ReaderPillMode.Video -> TwineIcons.Play
+        }
+      val centerOnClick =
+        when (mode) {
+          is ReaderPillMode.Article,
+          is ReaderPillMode.PodcastUtility -> loadFullArticleClick
+          is ReaderPillMode.PodcastMiniPlayer -> onMiniPlayPauseClick
+          ReaderPillMode.Video -> watchVideoClick
+        }
+      val showProgress = mode is ReaderPillMode.PodcastMiniPlayer && mode.isBuffering
+
+      ActionTooltip(label = centerLabel) {
+        BottomBarToggleIconButton(
+          label = centerLabel,
+          icon = centerIcon,
+          onClick = centerOnClick,
+          enabled = isCenterEnabled,
+          verticalPadding = { toggleVerticalPaddingState.value },
+          backgroundColor = {
+            val base =
+              lerpColor(
+                colorScheme.surfaceContainerHighest,
+                colorScheme.primaryContainer,
+                toggleProgressState.value,
+              )
+            if (isCenterEnabled) base else base.copy(alpha = 0.5f)
+          },
+          contentColor = {
+            val base =
+              lerpColor(
+                colorScheme.onSurface,
+                colorScheme.onPrimaryContainer,
+                toggleProgressState.value,
+              )
+            if (isCenterEnabled) base else base.copy(alpha = 0.38f)
+          },
+          minWidth = { toggleWidthState.value },
+          showProgress = showProgress,
+        )
+      }
     }
 
     AnimatedVisibility(
@@ -385,8 +435,24 @@ internal fun ReaderActionPill(
           shrinkHorizontally(animationSpec = PillModeSizeTransform, shrinkTowards = Alignment.Start),
     ) {
       Row(verticalAlignment = Alignment.CenterVertically) {
-        if (onTranslateClick != null) {
-          Spacer(Modifier.width(4.dp))
+        Spacer(Modifier.width(4.dp))
+        readToggle()
+        if (onTranslateClick != null && isWebView) {
+          // In the web view the page itself is translated in place.
+          val webTranslated = ReaderWebPages.translatedPages[postLink] == true
+          PillIconButton(
+            label =
+              stringResource(
+                if (webTranslated) Res.string.readerShowOriginal else Res.string.readerTranslate
+              ),
+            icon = TranslateIcon,
+            onClick = { ReaderWebPages.translatedPages[postLink] = !webTranslated },
+            contentColor = {
+              if (webTranslated) colorScheme.primary else colorScheme.onSurfaceVariant
+            },
+          )
+        }
+        if (onTranslateClick != null && !isWebView) {
           PillIconButton(
             label =
               stringResource(
@@ -408,7 +474,6 @@ internal fun ReaderActionPill(
           )
         }
         if (onBookmarkClick != null) {
-          if (onTranslateClick == null) Spacer(Modifier.width(4.dp))
           PillIconButton(
             label =
               stringResource(if (postBookmarked) Res.string.unBookmark else Res.string.bookmark),
@@ -417,15 +482,6 @@ internal fun ReaderActionPill(
             contentColor = {
               if (postBookmarked) colorScheme.primary else colorScheme.onSurfaceVariant
             },
-          )
-        }
-        if (onToggleReadClick != null) {
-          PillIconButton(
-            label =
-              stringResource(if (postRead) Res.string.markAsUnRead else Res.string.markAsRead),
-            icon = if (postRead) TwineIcons.VisibilityOff else TwineIcons.Visibility,
-            onClick = onToggleReadClick,
-            contentColor = { colorScheme.onSurfaceVariant },
           )
         }
         Spacer(Modifier.width(4.dp))
@@ -461,6 +517,9 @@ internal fun ReaderSideActionPill(
   onToggleReadClick: (() -> Unit)? = null,
   translation: ReaderTranslation = ReaderTranslation.Original,
   onTranslateClick: (() -> Unit)? = null,
+  isWebView: Boolean = false,
+  onShareClick: (() -> Unit)? = null,
+  postLink: String? = null,
 ) {
   val colorScheme = selectedAppColorScheme ?: AppTheme.colorScheme
   Column(
@@ -473,17 +532,49 @@ internal fun ReaderSideActionPill(
       onClick = openInBrowserClick,
       contentColor = { colorScheme.onSurfaceVariant },
     )
-    SideIconButton(
-      label = stringResource(Res.string.cdLoadFullArticle),
-      icon = TwineIcons.ArticleShortcut,
-      onClick = loadFullArticleClick,
-      contentColor = {
-        if (loadFullArticle) colorScheme.onPrimaryContainer else colorScheme.onSurface
-      },
-      backgroundColor =
-        if (loadFullArticle) colorScheme.primaryContainer else colorScheme.surfaceContainerHighest,
-    )
-    if (onTranslateClick != null) {
+    if (isWebView) {
+      if (onShareClick != null) {
+        SideIconButton(
+          label = stringResource(Res.string.share),
+          icon = TwineIcons.Share,
+          onClick = onShareClick,
+          contentColor = { colorScheme.onSurface },
+          backgroundColor = colorScheme.surfaceContainerHighest,
+        )
+      }
+    } else {
+      SideIconButton(
+        label = stringResource(Res.string.cdLoadFullArticle),
+        icon = TwineIcons.ArticleShortcut,
+        onClick = loadFullArticleClick,
+        contentColor = {
+          if (loadFullArticle) colorScheme.onPrimaryContainer else colorScheme.onSurface
+        },
+        backgroundColor =
+          if (loadFullArticle) colorScheme.primaryContainer else colorScheme.surfaceContainerHighest,
+      )
+    }
+    if (onToggleReadClick != null) {
+      SideIconButton(
+        label = stringResource(if (postRead) Res.string.markAsUnRead else Res.string.markAsRead),
+        icon = if (postRead) TwineIcons.VisibilityOff else TwineIcons.Visibility,
+        onClick = onToggleReadClick,
+        contentColor = { colorScheme.onSurfaceVariant },
+      )
+    }
+    if (onTranslateClick != null && isWebView && postLink != null) {
+      val webTranslated = ReaderWebPages.translatedPages[postLink] == true
+      SideIconButton(
+        label =
+          stringResource(
+            if (webTranslated) Res.string.readerShowOriginal else Res.string.readerTranslate
+          ),
+        icon = TranslateIcon,
+        onClick = { ReaderWebPages.translatedPages[postLink] = !webTranslated },
+        contentColor = { if (webTranslated) colorScheme.primary else colorScheme.onSurfaceVariant },
+      )
+    }
+    if (onTranslateClick != null && !isWebView) {
       SideIconButton(
         label =
           stringResource(
@@ -510,14 +601,6 @@ internal fun ReaderSideActionPill(
         icon = if (postBookmarked) TwineIcons.Bookmarked else TwineIcons.Bookmark,
         onClick = onBookmarkClick,
         contentColor = { if (postBookmarked) colorScheme.primary else colorScheme.onSurfaceVariant },
-      )
-    }
-    if (onToggleReadClick != null) {
-      SideIconButton(
-        label = stringResource(if (postRead) Res.string.markAsUnRead else Res.string.markAsRead),
-        icon = if (postRead) TwineIcons.VisibilityOff else TwineIcons.Visibility,
-        onClick = onToggleReadClick,
-        contentColor = { colorScheme.onSurfaceVariant },
       )
     }
     SideIconButton(
@@ -842,6 +925,7 @@ private fun BottomBarToggleIconButton(
   contentColor: () -> Color,
   minWidth: () -> Dp,
   modifier: Modifier = Modifier,
+  enabled: Boolean = true,
   showProgress: Boolean = false,
 ) {
   Box(
@@ -873,7 +957,7 @@ private fun BottomBarToggleIconButton(
           role = Role.Button
           contentDescription = label
         }
-        .clickable { onClick() },
+        .clickable(enabled = enabled) { onClick() },
     contentAlignment = Alignment.Center,
   ) {
     Crossfade(

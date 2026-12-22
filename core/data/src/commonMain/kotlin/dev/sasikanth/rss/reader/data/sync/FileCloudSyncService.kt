@@ -449,6 +449,7 @@ class FileCloudSyncService(
               chaptersJson = null,
               authors = remotePost.authors,
               searchIndexVersion = CURRENT_SEARCH_INDEX_VERSION,
+              articleContentUnavailable = false,
             )
 
             if (shouldUpdateBody) {
@@ -474,6 +475,17 @@ class FileCloudSyncService(
               )
             }
           }
+
+          contentUpserts
+            .map { it.remotePost.id }
+            .distinct()
+            .chunked(SQLITE_BATCH_SIZE)
+            .forEach { chunk ->
+              postContentQueries.markSearchIndexed(
+                version = CURRENT_SEARCH_INDEX_VERSION,
+                ids = chunk,
+              )
+            }
         }
       }
     }

@@ -19,12 +19,12 @@ package dev.sasikanth.rss.reader.data.repository
 import androidx.paging.PagingSource
 import app.cash.sqldelight.coroutines.asFlow
 import app.cash.sqldelight.coroutines.mapToList
-import app.cash.sqldelight.paging3.QueryPagingSource
 import dev.sasikanth.rss.reader.core.model.local.Post
 import dev.sasikanth.rss.reader.core.model.local.PostFlag
 import dev.sasikanth.rss.reader.core.model.local.PostsSortOrder
 import dev.sasikanth.rss.reader.core.model.local.ResolvedPost
 import dev.sasikanth.rss.reader.data.database.PostQueries
+import dev.sasikanth.rss.reader.data.database.ReadOnlyQueryPagingSource
 import dev.sasikanth.rss.reader.data.utils.Constants
 import dev.sasikanth.rss.reader.di.scopes.AppScope
 import dev.sasikanth.rss.reader.util.DispatchersProvider
@@ -81,7 +81,7 @@ class PostRepository(
     postsUpperBound: Instant = Instant.DISTANT_FUTURE,
     sessionPostIds: List<String> = emptyList(),
   ): PagingSource<Int, ResolvedPost> {
-    return QueryPagingSource(
+    return ReadOnlyQueryPagingSource(
       countQuery =
         postQueries.allPostsCount(
           isSourceIdsEmpty = activeSourceIds.isEmpty(),
@@ -91,7 +91,6 @@ class PostRepository(
           postsUpperBound = postsUpperBound,
           sessionPostIds = sessionPostIds,
         ),
-      transacter = postQueries,
       context = dispatchersProvider.databaseRead,
       queryProvider = { limit, offset ->
         when (postsSortOrder) {
@@ -290,7 +289,7 @@ class PostRepository(
     numberOfFeaturedPosts: Long = Constants.NUMBER_OF_FEATURED_POSTS,
     sessionPostIds: List<String> = emptyList(),
   ): PagingSource<Int, ResolvedPost> {
-    return QueryPagingSource(
+    return ReadOnlyQueryPagingSource(
       countQuery =
         postQueries.nonFeaturedPostsCount(
           featuredPostsAfter = featuredPostsAfter,
@@ -303,7 +302,6 @@ class PostRepository(
           postsSortOrder = postsSortOrder.name,
           sessionPostIds = sessionPostIds,
         ),
-      transacter = postQueries,
       context = dispatchersProvider.databaseRead,
       queryProvider = { limit, offset ->
         when (postsSortOrder) {
