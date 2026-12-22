@@ -513,8 +513,10 @@ fun App(
       val containerSize = LocalWindowInfo.current.containerSize
       val windowWidth = with(density) { containerSize.width.toDp() }
       val windowHeight = with(density) { containerSize.height.toDp() }
-      val minReaderPaneWidth = 360.dp
-      val minListPaneContentWidth = 320.dp
+      // Unfolded phones (narrower than 840 dp) get slimmer minimum panes so both fit side by side.
+      val isNarrowSplitWindow = windowWidth < WindowSizeClass.WIDTH_DP_EXPANDED_LOWER_BOUND.dp
+      val minReaderPaneWidth = if (isNarrowSplitWindow) 320.dp else 360.dp
+      val minListPaneContentWidth = if (isNarrowSplitWindow) 300.dp else 320.dp
       val isSplitCapableWindow =
         windowInfo.windowSizeClass.isWidthAtLeastBreakpoint(
           WindowSizeClass.WIDTH_DP_EXPANDED_LOWER_BOUND
@@ -535,10 +537,14 @@ fun App(
         if (isFloatingPaneLayout) systemInsetsPadding.calculateEndPadding(layoutDirection) else 0.dp
       val usableWindowWidth = (windowWidth - startSystemInset - endSystemInset).coerceAtLeast(0.dp)
       val defaultListPaneContentWidth =
-        calculateDefaultListPaneContentWidth(
-          usableWindowWidth = usableWindowWidth,
-          hasInlineNavigation = hasInlineNavigation,
-        )
+        if (isNarrowSplitWindow) {
+          (usableWindowWidth * 0.45f).coerceIn(300.dp, 360.dp)
+        } else {
+          calculateDefaultListPaneContentWidth(
+            usableWindowWidth = usableWindowWidth,
+            hasInlineNavigation = hasInlineNavigation,
+          )
+        }
       val listPaneWidth =
         if (hasInlineNavigation) {
           navigationWidth + defaultListPaneContentWidth
@@ -1439,9 +1445,10 @@ internal fun calculateReaderPaneWidth(
 }
 
 // Unfolded phones are a bit narrower than the "expanded" breakpoint (840 dp), which is where the
-// list and the article go side by side. From this width there's room for both, so such windows are
+// list and the article go side by side. From 660 dp both fit (300 + 16 + 320 with slimmer panes),
+// so such windows are
 // treated as expanded.
-private val SplitMinWidth = 740.dp
+private val SplitMinWidth = 660.dp
 
 @Composable
 private fun splitFriendlyWindowInfo(info: WindowAdaptiveInfo): WindowAdaptiveInfo {
