@@ -583,13 +583,19 @@ fun App(
         }
       }
 
+      var wasFloatingPaneLayout by remember { mutableStateOf(isFloatingPaneLayout) }
       LaunchedEffect(isFloatingPaneLayout) {
+        val justFolded = wasFloatingPaneLayout && !isFloatingPaneLayout
+        wasFloatingPaneLayout = isFloatingPaneLayout
         if (!isFloatingPaneLayout) {
           foldablePaneHostState.isDrawerOpen = false
           foldablePaneHostState.lastAutoSelectedKey = null
+          // Folding the phone goes back to the list, also when the user had picked the article
+          // on the right: the reader alone came up empty and wasn't what the user expected.
           if (
-            (foldablePaneHostState.isAutoSelectedReader &&
-              backStack.lastOrNull() is Screen.Reader) ||
+            (justFolded && backStack.lastOrNull() is Screen.Reader) ||
+              (foldablePaneHostState.isAutoSelectedReader &&
+                backStack.lastOrNull() is Screen.Reader) ||
               (foldablePaneHostState.isAutoSelectedSettingsDetail &&
                 backStack.lastOrNull().isPrimarySettingsDetailRoute())
           ) {
