@@ -45,6 +45,7 @@ import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.VerticalDragHandle
 import androidx.compose.material3.adaptive.ExperimentalMaterial3AdaptiveApi
+import androidx.compose.material3.adaptive.WindowAdaptiveInfo
 import androidx.compose.material3.adaptive.currentWindowAdaptiveInfoV2
 import androidx.compose.material3.adaptive.layout.PaneScaffoldDirective
 import androidx.compose.material3.adaptive.layout.calculatePaneScaffoldDirective
@@ -266,7 +267,7 @@ fun App(
       defaultDarkAppColorScheme = darkAppColorScheme(),
     )
   val coroutineScope = rememberCoroutineScope()
-  val windowInfo = currentWindowAdaptiveInfoV2()
+  val windowInfo = splitFriendlyWindowInfo(currentWindowAdaptiveInfoV2())
   val snackbarHostState = remember { SnackbarHostState() }
 
   // Desktop installs a dispatcher at the window so shortcuts survive whatever holds focus.
@@ -1435,4 +1436,33 @@ internal fun calculateReaderPaneWidth(
   minReaderPaneWidth: Dp,
 ): Dp {
   return (windowWidth - partitionSpacerWidth - listPaneWidth).coerceAtLeast(minReaderPaneWidth)
+}
+
+// Unfolded phones are a bit narrower than the "expanded" breakpoint (840 dp), which is where the
+// list and the article go side by side. From this width there's room for both, so such windows are
+// treated as expanded.
+private val SplitMinWidth = 740.dp
+
+@Composable
+private fun splitFriendlyWindowInfo(info: WindowAdaptiveInfo): WindowAdaptiveInfo {
+  val density = LocalDensity.current
+  val size = LocalWindowInfo.current.containerSize
+  val widthDp = with(density) { size.width.toDp() }
+  val heightDp = with(density) { size.height.toDp() }
+  if (
+    info.windowSizeClass.isWidthAtLeastBreakpoint(WindowSizeClass.WIDTH_DP_EXPANDED_LOWER_BOUND) ||
+      widthDp < SplitMinWidth
+  ) {
+    return info
+  }
+  return remember(info, widthDp, heightDp) {
+    WindowAdaptiveInfo(
+      windowSizeClass =
+        WindowSizeClass.BREAKPOINTS_V2.computeWindowSizeClass(
+          widthDp = WindowSizeClass.WIDTH_DP_EXPANDED_LOWER_BOUND.toFloat(),
+          heightDp = heightDp.value,
+        ),
+      windowPosture = info.windowPosture,
+    )
+  }
 }
