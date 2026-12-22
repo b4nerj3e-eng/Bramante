@@ -90,6 +90,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
@@ -97,6 +98,7 @@ import androidx.compose.ui.graphics.ColorProducer
 import androidx.compose.ui.graphics.drawOutline
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.key.Key
@@ -786,6 +788,35 @@ internal fun ReaderScreen(
       val webBandColor =
         if (settledIsWebView) settledPost?.let { ReaderWebPages.pageColors[it.link] } else null
       StatusBarDarkIcons(dark = webBandColor != null && webBandColor.luminance() > 0.5f)
+      // While swiping between articles the band blends from one page's colour to the next, so the
+      // colour is already there when the swipe ends instead of appearing afterwards.
+      val webBandColorAt: (Int) -> Color? = { page ->
+        if (page in 0 until effectivePageCount) {
+          resolveReaderPagePost(
+              page = page,
+              pagedItemCount = posts.itemCount,
+              getPagedPost = { index -> runCatching { posts.peek(index) }.getOrNull() },
+              initialPost = initialPost,
+              targetInitialPage = targetInitialPage,
+            )
+            ?.link
+            ?.takeIf { ReaderWebPages.webModeLinks[it] == true }
+            ?.let { ReaderWebPages.pageColors[it] }
+        } else {
+          null
+        }
+      }
+      val topBarBandModifier =
+        Modifier.drawBehind {
+          val page = pagerState.currentPage
+          val offset = pagerState.currentPageOffsetFraction
+          val from = webBandColorAt(page) ?: Color.Transparent
+          val to =
+            if (offset == 0f) from
+            else webBandColorAt(if (offset > 0f) page + 1 else page - 1) ?: Color.Transparent
+          val color = lerp(from, to, abs(offset).coerceIn(0f, 1f))
+          if (color.alpha > 0f) drawRect(color)
+        }
 
       ShortcutHandler { event ->
         if (event.type != KeyEventType.KeyUp) return@ShortcutHandler false
@@ -986,6 +1017,7 @@ internal fun ReaderScreen(
             CenterAlignedTopAppBar(
               modifier =
                 rememberReaderTopBarOverlayModifier(enabled = isReaderSharedChromeEnabled)
+                  .then(topBarBandModifier)
                   .graphicsLayer {
                     val hidden = topBarHiddenFraction.value
                     translationY = -hidden * size.height
@@ -994,7 +1026,7 @@ internal fun ReaderScreen(
               expandedHeight = 56.dp,
               colors =
                 TopAppBarDefaults.topAppBarColors(
-                  containerColor = webBandColor ?: Color.Transparent,
+                  containerColor = Color.Transparent,
                   scrolledContainerColor = Color.Transparent,
                 ),
               navigationIcon = {

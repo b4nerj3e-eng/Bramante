@@ -38,6 +38,7 @@ import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
@@ -223,6 +224,11 @@ internal fun ReaderPage(
     Box(modifier = modifier.clipToBounds()) {
       when (contentType) {
         ReaderContentType.Article if showWebView && isOnline -> {
+          // Lets the reader's top bar take this page's colour while it slides in.
+          DisposableEffect(readerPost.link) {
+            ReaderWebPages.webModeLinks[readerPost.link] = true
+            onDispose { ReaderWebPages.webModeLinks.remove(readerPost.link) }
+          }
           ReaderWebView(
             url = readerPost.link,
             onDoubleTap = pageViewModel::toggleWebView,

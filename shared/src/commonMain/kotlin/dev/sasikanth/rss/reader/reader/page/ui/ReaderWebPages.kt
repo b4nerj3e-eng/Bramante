@@ -32,5 +32,8 @@ internal object ReaderWebPages {
   /** Articles whose web page the user asked to see translated to Spanish. */
   val translatedPages = mutableStateMapOf<String, Boolean>()
 
+  /** Articles currently shown in the web view (their page exists, maybe off screen). */
+  val webModeLinks = mutableStateMapOf<String, Boolean>()
+
   fun currentUrl(articleLink: String): String = currentUrls[articleLink] ?: articleLink
 }
