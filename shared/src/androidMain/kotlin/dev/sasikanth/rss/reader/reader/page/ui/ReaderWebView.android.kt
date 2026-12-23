@@ -341,6 +341,12 @@ private fun createReaderWebView(context: Context): WebView {
         }
 
         private fun reportPageColor(view: WebView) {
+          // What is actually drawn at the top of the page, when it's at the top; the page's code
+          // is only asked when that can't be read.
+          sampleTopColor(view)?.let {
+            callbacks.onPageColor(it)
+            return
+          }
           view.evaluateJavascript(PAGE_COLOR_SCRIPT) { result ->
             val parts = result?.trim('"')?.split(",")?.mapNotNull { it.trim().toIntOrNull() }
             if (parts != null && parts.size == 3) {
@@ -725,6 +731,38 @@ private val IMAGE_TAP_SCRIPT =
 // The colour the page paints at its top (its theme-color, else the background of the header or of
 // the page), as "r,g,b", so the reader's top bar can blend with it. Empty when it can't tell.
 private const val PAGE_COLOR_RECHECK_MILLIS = 1500L
+
+/**
+ * Most common colour in the top rows drawn by the WebView (the site's header), or null when the
+ * page isn't scrolled to the top or nothing opaque is drawn there yet.
+ */
+private fun sampleTopColor(view: WebView): Int? {
+  val width = view.width
+  if (width <= 0 || view.height <= 0 || view.scrollY > 0) return null
+  return runCatching {
+      val rows = 6
+      val bitmap = Bitmap.createBitmap(width, rows, Bitmap.Config.ARGB_8888)
+      val canvas = android.graphics.Canvas(bitmap)
+      canvas.translate(-view.scrollX.toFloat(), -view.scrollY.toFloat())
+      view.draw(canvas)
+      val counts = HashMap<Int, Int>()
+      val firstSeen = HashMap<Int, Int>()
+      for (y in 2 until rows) {
+        for (x in 0 until width step 3) {
+          val px = bitmap.getPixel(x, y)
+          if (android.graphics.Color.alpha(px) < 250) continue
+          // Group nearly equal colours, so gradients and anti-aliasing don't split the vote.
+          val key = (px and 0xF0F0F0)
+          counts[key] = (counts[key] ?: 0) + 1
+          firstSeen.getOrPut(key) { px }
+        }
+      }
+      bitmap.recycle()
+      val best = counts.maxByOrNull { it.value } ?: return@runCatching null
+      if (best.value < width / 3 / 4) null else firstSeen[best.key]?.or(0xFF000000.toInt())
+    }
+    .getOrNull()
+}
 
 private val PAGE_COLOR_SCRIPT =
   """
