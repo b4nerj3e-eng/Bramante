@@ -63,6 +63,7 @@ import dev.sasikanth.rss.reader.utils.MediaDownloads
 import dev.sasikanth.rss.reader.utils.cancelTouch
 import kotlin.coroutines.resume
 import kotlin.math.abs
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.suspendCancellableCoroutine
 import org.jetbrains.compose.resources.getString
 import org.json.JSONArray
@@ -191,6 +192,11 @@ internal actual fun ReaderWebView(
     if (active) {
       wasShown = true
       webView.onResume()
+      // Look at the header again now that the page is on screen and painted.
+      delay(300)
+      webView.reportPageColor()
+      delay(1200)
+      webView.reportPageColor()
     } else {
       webView.evaluateJavascript(PAUSE_MEDIA_SCRIPT, null)
       if (wasShown) webView.onPause() else webView.onResume()
@@ -328,31 +334,17 @@ private fun createReaderWebView(context: Context): WebView {
           if (pageVisibleAt == 0L) pageVisibleAt = SystemClock.uptimeMillis()
           view.evaluateJavascript(MEDIA_POLICY_SCRIPT, null)
           view.evaluateJavascript(IMAGE_TAP_SCRIPT, null)
-          reportPageColor(view)
+          view.reportPageColor()
         }
 
         override fun onPageFinished(view: WebView, url: String?) {
           view.evaluateJavascript(MEDIA_POLICY_SCRIPT, null)
           view.evaluateJavascript(IMAGE_TAP_SCRIPT, null)
-          reportPageColor(view)
+          view.reportPageColor()
           // Some headers are styled by scripts after load: look again a little later.
-          view.postDelayed({ reportPageColor(view) }, PAGE_COLOR_RECHECK_MILLIS)
+          view.postDelayed({ view.reportPageColor() }, PAGE_COLOR_RECHECK_MILLIS)
+          view.postDelayed({ view.reportPageColor() }, PAGE_COLOR_LATE_RECHECK_MILLIS)
           callbacks.onPageLoaded()
-        }
-
-        private fun reportPageColor(view: WebView) {
-          // What is actually drawn at the top of the page, when it's at the top; the page's code
-          // is only asked when that can't be read.
-          sampleTopColor(view)?.let {
-            callbacks.onPageColor(it)
-            return
-          }
-          view.evaluateJavascript(PAGE_COLOR_SCRIPT) { result ->
-            val parts = result?.trim('"')?.split(",")?.mapNotNull { it.trim().toIntOrNull() }
-            if (parts != null && parts.size == 3) {
-              callbacks.onPageColor(android.graphics.Color.rgb(parts[0], parts[1], parts[2]))
-            }
-          }
         }
 
         override fun doUpdateVisitedHistory(view: WebView, url: String?, isReload: Boolean) {
@@ -731,6 +723,26 @@ private val IMAGE_TAP_SCRIPT =
 // The colour the page paints at its top (its theme-color, else the background of the header or of
 // the page), as "r,g,b", so the reader's top bar can blend with it. Empty when it can't tell.
 private const val PAGE_COLOR_RECHECK_MILLIS = 1500L
+private const val PAGE_COLOR_LATE_RECHECK_MILLIS = 4000L
+
+/**
+ * Reports the colour at the top of the page: what is actually drawn there when the page is at the
+ * top, otherwise what the page's code says. Called several times (on load, later, and when the page
+ * is shown), since an early look can happen before the header is painted.
+ */
+private fun WebView.reportPageColor() {
+  val callbacks = readerTag?.callbacks ?: return
+  sampleTopColor(this)?.let {
+    callbacks.onPageColor(it)
+    return
+  }
+  evaluateJavascript(PAGE_COLOR_SCRIPT) { result ->
+    val parts = result?.trim('"')?.split(",")?.mapNotNull { it.trim().toIntOrNull() }
+    if (parts != null && parts.size == 3) {
+      callbacks.onPageColor(android.graphics.Color.rgb(parts[0], parts[1], parts[2]))
+    }
+  }
+}
 
 /**
  * Most common colour in the top rows drawn by the WebView (the site's header), or null when the
