@@ -167,7 +167,15 @@ internal actual fun ReaderWebView(
           ReaderWebPages.currentUrls.remove(url)
         }
       }
-      this.onPageColor = { argb -> ReaderWebPages.pageColors[url] = Color(argb) }
+      this.onPageColor = { argb ->
+        // Plain white is also what the WebView shows before the page paints, so it doesn't replace
+        // a colour already found for this page.
+        val previous = ReaderWebPages.pageColors[url]
+        val isPlainWhite = argb == android.graphics.Color.WHITE
+        if (!isPlainWhite || previous == null || previous == Color.White) {
+          ReaderWebPages.pageColors[url] = Color(argb)
+        }
+      }
       this.onPageLoaded = { pageLoads++ }
     }
   }
@@ -200,6 +208,14 @@ internal actual fun ReaderWebView(
     } else {
       webView.evaluateJavascript(PAUSE_MEDIA_SCRIPT, null)
       if (wasShown) webView.onPause() else webView.onResume()
+      // A neighbouring page paints off screen: keep reading its header for a while so the top bar
+      // already has its colour when the user swipes to it.
+      if (!wasShown) {
+        repeat(NEIGHBOUR_COLOR_CHECKS) {
+          delay(NEIGHBOUR_COLOR_CHECK_MILLIS)
+          webView.reportPageColor()
+        }
+      }
     }
   }
 
@@ -723,6 +739,8 @@ private val IMAGE_TAP_SCRIPT =
 // The colour the page paints at its top (its theme-color, else the background of the header or of
 // the page), as "r,g,b", so the reader's top bar can blend with it. Empty when it can't tell.
 private const val PAGE_COLOR_RECHECK_MILLIS = 1500L
+private const val NEIGHBOUR_COLOR_CHECKS = 10
+private const val NEIGHBOUR_COLOR_CHECK_MILLIS = 800L
 private const val PAGE_COLOR_LATE_RECHECK_MILLIS = 4000L
 
 /**
