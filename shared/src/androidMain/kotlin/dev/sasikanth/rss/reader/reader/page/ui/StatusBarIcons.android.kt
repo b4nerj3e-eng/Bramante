@@ -22,19 +22,22 @@ import android.content.Context
 import android.content.ContextWrapper
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.remember
 import androidx.compose.ui.platform.LocalView
 import androidx.core.view.WindowCompat
 
 @Composable
 internal actual fun StatusBarDarkIcons(dark: Boolean) {
   val view = LocalView.current
-  DisposableEffect(view, dark) {
-    val window = view.context.findActivity()?.window
-    val controller = window?.let { WindowCompat.getInsetsController(it, view) }
-    val previous = controller?.isAppearanceLightStatusBars
-    controller?.isAppearanceLightStatusBars = dark
-    onDispose { if (previous != null) controller.isAppearanceLightStatusBars = previous }
-  }
+  val controller =
+    remember(view) {
+      view.context.findActivity()?.window?.let { WindowCompat.getInsetsController(it, view) }
+    }
+  // Applied on every composition, so the icons can't be left in a stale state when something else
+  // touches the system bars. The app's own style is light icons, restored when leaving.
+  SideEffect { controller?.isAppearanceLightStatusBars = dark }
+  DisposableEffect(controller) { onDispose { controller?.isAppearanceLightStatusBars = false } }
 }
 
 private tailrec fun Context.findActivity(): Activity? =

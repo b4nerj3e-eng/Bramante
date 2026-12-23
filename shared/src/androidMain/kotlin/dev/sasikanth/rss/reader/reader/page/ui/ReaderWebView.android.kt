@@ -740,11 +740,24 @@ private val PAGE_COLOR_SCRIPT =
       d.remove();
       return v;
     }
-    var meta = document.querySelector('meta[name="theme-color"]');
-    var c = meta && meta.content ? rgb(css(meta.content)) : null;
-    if (!c) {
-      var el = document.elementFromPoint(window.innerWidth / 2, 2);
+    // The colour of what is at the top of the page (usually the site's header), sampled at a few
+    // points across; the site's theme-color is only a fallback, as many sites leave it white.
+    function topAt(x) {
+      var el = document.elementFromPoint(x, 2), c = null;
       while (el && !c) { c = rgb(getComputedStyle(el).backgroundColor); el = el.parentElement; }
+      return c;
+    }
+    var w = window.innerWidth, votes = {}, c = null, best = 0;
+    [w * 0.1, w / 2, w * 0.9].forEach(function(x) {
+      var t = topAt(x);
+      if (!t) return;
+      var k = t.join(',');
+      votes[k] = (votes[k] || 0) + 1;
+      if (votes[k] > best) { best = votes[k]; c = t; }
+    });
+    if (!c) {
+      var meta = document.querySelector('meta[name="theme-color"]');
+      c = meta && meta.content ? rgb(css(meta.content)) : null;
     }
     if (!c) c = rgb(getComputedStyle(document.body).backgroundColor);
     if (!c) c = rgb(getComputedStyle(document.documentElement).backgroundColor);

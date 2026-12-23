@@ -785,9 +785,6 @@ internal fun ReaderScreen(
       SideEffect { isSettledPageWebView = settledIsWebView }
       // In the web view the band behind the top bar takes the page's own colour, so light pages
       // don't get a dark block on top.
-      val webBandColor =
-        if (settledIsWebView) settledPost?.let { ReaderWebPages.pageColors[it.link] } else null
-      StatusBarDarkIcons(dark = webBandColor != null && webBandColor.luminance() > 0.5f)
       // While swiping between articles the band blends from one page's colour to the next, so the
       // colour is already there when the swipe ends instead of appearing afterwards.
       val webBandColorAt: (Int) -> Color? = { page ->
@@ -806,17 +803,28 @@ internal fun ReaderScreen(
           null
         }
       }
+      val bandColorNow: () -> Color = {
+        val page = pagerState.currentPage
+        val offset = pagerState.currentPageOffsetFraction
+        val from = webBandColorAt(page) ?: Color.Transparent
+        val to =
+          if (offset == 0f) from
+          else webBandColorAt(if (offset > 0f) page + 1 else page - 1) ?: Color.Transparent
+        lerp(from, to, abs(offset).coerceIn(0f, 1f))
+      }
       val topBarBandModifier =
         Modifier.drawBehind {
-          val page = pagerState.currentPage
-          val offset = pagerState.currentPageOffsetFraction
-          val from = webBandColorAt(page) ?: Color.Transparent
-          val to =
-            if (offset == 0f) from
-            else webBandColorAt(if (offset > 0f) page + 1 else page - 1) ?: Color.Transparent
-          val color = lerp(from, to, abs(offset).coerceIn(0f, 1f))
+          val color = bandColorNow()
           if (color.alpha > 0f) drawRect(color)
         }
+      // Status bar icons follow the colour actually drawn behind them, also mid-swipe.
+      val darkStatusIcons by remember {
+        derivedStateOf {
+          val color = bandColorNow()
+          color.alpha > 0.5f && color.copy(alpha = 1f).luminance() > 0.5f
+        }
+      }
+      StatusBarDarkIcons(dark = darkStatusIcons)
 
       ShortcutHandler { event ->
         if (event.type != KeyEventType.KeyUp) return@ShortcutHandler false
