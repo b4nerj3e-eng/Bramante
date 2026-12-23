@@ -174,6 +174,7 @@ kotlin {
         api(libs.androidx.appcompat)
         api(libs.androidx.core)
         api(libs.androidx.browser)
+        implementation(libs.androidx.webkit)
         implementation(libs.mlkit.translate)
         implementation(libs.mlkit.languageid)
         implementation(libs.ktor.client.okhttp)

@@ -222,8 +222,10 @@ internal fun ReaderPage(
     val platformContext = LocalPlatformContext.current
     val isOnline = remember(readerPost.id) { platformContext.isNetworkAvailable() }
     Box(modifier = modifier.clipToBounds()) {
-      when (contentType) {
-        ReaderContentType.Article if showWebView && isOnline -> {
+      // Articles, and podcast episodes whose link is a page, can be shown as the web page.
+      val showWebPage = showWebView && isOnline && pageViewModel.canShowWebView
+      when {
+        showWebPage -> {
           // Lets the reader's top bar take this page's colour while it slides in.
           DisposableEffect(readerPost.link) {
             ReaderWebPages.webModeLinks[readerPost.link] = true
@@ -237,7 +239,7 @@ internal fun ReaderPage(
               Modifier.fillMaxSize().padding(top = contentPaddingValues.calculateTopPadding()),
           )
         }
-        ReaderContentType.Article -> {
+        contentType is ReaderContentType.Article -> {
           ArticleReaderPage(
             modifier = Modifier.fillMaxSize(),
             readerPost =
@@ -278,9 +280,17 @@ internal fun ReaderPage(
               },
           )
         }
-        is ReaderContentType.Podcast -> {
+        contentType is ReaderContentType.Podcast -> {
           PodcastReaderPage(
-            modifier = Modifier.fillMaxSize(),
+            modifier =
+              Modifier.fillMaxSize()
+                .then(
+                  if (readerPreferences.doubleTapWebView && pageViewModel.canShowWebView) {
+                    Modifier.readerDoubleTap(pageViewModel::toggleWebView)
+                  } else {
+                    Modifier
+                  }
+                ),
             readerPost = readerPost,
             contentType = contentType,
             resolvedCoverArtUrl = resolvedCoverArtUrl,
@@ -314,7 +324,7 @@ internal fun ReaderPage(
             onBackdropVisibilityProviderChanged = onBackdropVisibilityProviderChanged,
           )
         }
-        is ReaderContentType.Video -> {
+        contentType is ReaderContentType.Video -> {
           VideoReaderPage(
             modifier = Modifier.fillMaxSize(),
             readerPost = readerPost,

@@ -95,9 +95,8 @@ class AppViewModel(
       val isOnboardingDone = settingsRepository.isOnboardingDone.first()
       val lastSeenChangelogVersion = settingsRepository.lastSeenChangelogVersion.first()
       if (isOnboardingDone && lastSeenChangelogVersion != appInfo.versionName) {
-        _state.update { it.copy(showChangelog = true) }
-        val showBanner = shouldShowChangelogPricingBanner()
-        _state.update { it.copy(showChangelogPricingBanner = showBanner) }
+        // Bramante: the bundled changelog is Twine's, so it is not opened after updates.
+        settingsRepository.updateLastSeenChangelogVersion(appInfo.versionName)
       }
     }
 
