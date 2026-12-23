@@ -368,8 +368,8 @@ internal fun PostActions(
   actionLabels: PostActionLabels? = null,
   onMarkAboveAsRead: (() -> Unit)? = null,
   onMarkBelowAsRead: (() -> Unit)? = null,
-  togglePostReadClick: () -> Unit,
   shareOnly: Boolean = false,
+  togglePostReadClick: () -> Unit,
 ) {
   Row(
     modifier = modifier.semantics { isTraversalGroup = true },
