@@ -335,6 +335,8 @@ private fun createReaderWebView(context: Context): WebView {
           view.evaluateJavascript(MEDIA_POLICY_SCRIPT, null)
           view.evaluateJavascript(IMAGE_TAP_SCRIPT, null)
           reportPageColor(view)
+          // Some headers are styled by scripts after load: look again a little later.
+          view.postDelayed({ reportPageColor(view) }, PAGE_COLOR_RECHECK_MILLIS)
           callbacks.onPageLoaded()
         }
 
@@ -722,6 +724,8 @@ private val IMAGE_TAP_SCRIPT =
 
 // The colour the page paints at its top (its theme-color, else the background of the header or of
 // the page), as "r,g,b", so the reader's top bar can blend with it. Empty when it can't tell.
+private const val PAGE_COLOR_RECHECK_MILLIS = 1500L
+
 private val PAGE_COLOR_SCRIPT =
   """
   (function() {
@@ -742,10 +746,31 @@ private val PAGE_COLOR_SCRIPT =
     }
     // The colour of what is at the top of the page (usually the site's header), sampled at a few
     // points across; the site's theme-color is only a fallback, as many sites leave it white.
-    function topAt(x) {
-      var el = document.elementFromPoint(x, 2), c = null;
-      while (el && !c) { c = rgb(getComputedStyle(el).backgroundColor); el = el.parentElement; }
+    // Own colour of an element: its background colour, or the first colour of a gradient
+    // background (headers such as Genbeta's or Xataka's are gradients).
+    function own(el) {
+      var st = getComputedStyle(el);
+      var c = rgb(st.backgroundColor);
+      if (!c && st.backgroundImage && st.backgroundImage.indexOf('gradient') >= 0) {
+        var m = st.backgroundImage.match(/rgba?\([^)]+\)/);
+        if (m) c = rgb(m[0]);
+      }
       return c;
+    }
+    // Every element stacked at the point, top first, so invisible overlays covering the page are
+    // skipped and the first one with a colour wins.
+    function topAt(x) {
+      var els = document.elementsFromPoint ? document.elementsFromPoint(x, 2)
+        : [document.elementFromPoint(x, 2)];
+      for (var i = 0; i < els.length; i++) {
+        var el = els[i];
+        if (!el || el === document.documentElement || el === document.body) continue;
+        var r = el.getBoundingClientRect();
+        if (r.width < window.innerWidth * 0.5 || r.height < 8) continue;
+        var c = own(el);
+        if (c) return c;
+      }
+      return null;
     }
     var w = window.innerWidth, votes = {}, c = null, best = 0;
     [w * 0.1, w / 2, w * 0.9].forEach(function(x) {
@@ -858,8 +883,8 @@ private const val PAUSE_MEDIA_SCRIPT =
 private val MEDIA_POLICY_SCRIPT =
   """
   (function() {
-    if (window.__bramanteMedia) return;
-    window.__bramanteMedia = true;
+    if (window.__bramantePolicy) return;
+    window.__bramantePolicy = true;
     var lastTouch = 0;
     function touched() { lastTouch = Date.now(); }
     ['pointerdown', 'touchstart', 'touchend', 'click'].forEach(function(t) {

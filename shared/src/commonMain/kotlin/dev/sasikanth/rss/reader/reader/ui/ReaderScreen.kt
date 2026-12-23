@@ -818,9 +818,10 @@ internal fun ReaderScreen(
           if (color.alpha > 0f) drawRect(color)
         }
       // Status bar icons follow the colour actually drawn behind them, also mid-swipe.
+      val currentBandColorNow by rememberUpdatedState(bandColorNow)
       val darkStatusIcons by remember {
         derivedStateOf {
-          val color = bandColorNow()
+          val color = currentBandColorNow()
           color.alpha > 0.5f && color.copy(alpha = 1f).luminance() > 0.5f
         }
       }
