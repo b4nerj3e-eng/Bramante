@@ -141,7 +141,8 @@ private fun SettingsAppInfoContent(
                 state.appInfo.versionName,
                 state.appInfo.versionCode,
               ),
-            onClick = openChangelog,
+            // The bundled changelog is Twine's, not Bramante's.
+            onClick = {},
           )
         }
 
