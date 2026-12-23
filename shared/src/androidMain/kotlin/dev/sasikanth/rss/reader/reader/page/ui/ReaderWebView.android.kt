@@ -47,6 +47,8 @@ import androidx.compose.ui.viewinterop.AndroidView
 import androidx.navigationevent.NavigationEventInfo
 import androidx.navigationevent.compose.NavigationBackHandler
 import androidx.navigationevent.compose.rememberNavigationEventState
+import androidx.webkit.WebViewCompat
+import androidx.webkit.WebViewFeature
 import dev.sasikanth.rss.reader.network.NetworkErrorKind
 import dev.sasikanth.rss.reader.network.networkBlockDetector
 import dev.sasikanth.rss.reader.reader.ui.ImageClickEvent
@@ -369,13 +371,30 @@ private fun createReaderWebView(context: Context): WebView {
         }
       }
 
+    // Media gestures in embedded frames (other sites) are answered from inside the frame through
+    // this interface, which the WebView exposes to every frame.
+    addJavascriptInterface(
+      object {
+        @JavascriptInterface
+        fun frameResult(handled: Boolean) {
+          post { pendingFrameResult?.let { it(handled) } }
+        }
+      },
+      MEDIA_FRAME_INTERFACE,
+    )
+    if (WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)) {
+      WebViewCompat.addDocumentStartJavaScript(this, MEDIA_FRAME_SCRIPT, setOf("*"))
+    }
+
     val gestureDetector =
       GestureDetector(
         context,
         object : GestureDetector.SimpleOnGestureListener() {
           override fun onDoubleTap(e: MotionEvent): Boolean {
             callbacks.onHaptic()
-            callbacks.onDoubleTap()
+            // On the left or right edge of a video (also inside embeds such as X or YouTube) a
+            // double tap seeks 5 seconds; anywhere else it switches between RSS and web view.
+            runMediaAction("seek", e.x, e.y) { handled -> if (!handled) callbacks.onDoubleTap() }
             return true
           }
         },
@@ -398,11 +417,7 @@ private fun createReaderWebView(context: Context): WebView {
     val holdToFastForward =
       HoldToFastForward(
         view = this,
-        onHold = { x, y, engage ->
-          evaluateJavascript(fastForwardStartScript(x / density, y / density)) { result ->
-            if (result?.trim('"') == "1") engage()
-          }
-        },
+        onHold = { x, y, engage -> runMediaAction("fast", x, y) { if (it) engage() } },
         onRelease = { evaluateJavascript(FAST_FORWARD_END_SCRIPT, null) },
       )
 
@@ -545,32 +560,135 @@ private fun videoAtPointScript(x: Float, y: Float): String =
   """
     .trimIndent()
 
-private fun fastForwardStartScript(x: Float, y: Float): String =
+private const val MEDIA_FRAME_INTERFACE = "BramanteMedia"
+
+private var pendingFrameResult: ((Boolean) -> Unit)? = null
+
+/**
+ * Runs a media gesture ("seek" or "fast") at a point of the WebView. The video is looked for in the
+ * page and, when the point is over an embedded frame, inside that frame, which answers through
+ * [MEDIA_FRAME_INTERFACE]. [onResult] gets whether a video took the gesture.
+ */
+private fun WebView.runMediaAction(
+  action: String,
+  x: Float,
+  y: Float,
+  onResult: (Boolean) -> Unit,
+) {
+  val density = resources.displayMetrics.density
+  evaluateJavascript(MEDIA_FRAME_SCRIPT, null)
+  evaluateJavascript(
+    "(window.__bramanteMedia ? window.__bramanteMedia('$action', ${x / density}, ${y / density}) : '')"
+  ) { result ->
+    when (result?.trim('"')) {
+      "1" -> onResult(true)
+      "f" -> {
+        var done = false
+        val finish: (Boolean) -> Unit = { handled ->
+          if (!done) {
+            done = true
+            pendingFrameResult = null
+            onResult(handled)
+          }
+        }
+        pendingFrameResult = finish
+        postDelayed({ finish(false) }, FRAME_RESULT_TIMEOUT_MILLIS)
+      }
+      else -> onResult(false)
+    }
+  }
+}
+
+private const val FRAME_RESULT_TIMEOUT_MILLIS = 400L
+
+// Runs in the page and in every embedded frame. Finds the video under a point and seeks it 5 s
+// (edges only) or plays it at 2x while held. Over an iframe the gesture is passed to that frame.
+private val MEDIA_FRAME_SCRIPT =
   """
   (function() {
-    var el = document.elementFromPoint($x, $y);
-    var v = null;
-    for (var n = el; n && !v; n = n.parentElement) {
-      if (n instanceof HTMLVideoElement) v = n;
-      else if (n.querySelector) v = n.querySelector('video');
-    }
-    if (!v) {
-      var all = document.querySelectorAll('video');
-      for (var i = 0; i < all.length && !v; i++) {
-        var r = all[i].getBoundingClientRect();
-        if ($x >= r.left && $x <= r.right && $y >= r.top && $y <= r.bottom) v = all[i];
+    if (window.__bramanteMedia) return;
+    function videoAt(x, y) {
+      var el = document.elementFromPoint(x, y);
+      if (el && el.tagName === 'IFRAME') return null;
+      for (var n = el; n; n = n.parentElement) {
+        if (n instanceof HTMLVideoElement) return n;
+        if (n.querySelector) { var q = n.querySelector('video'); if (q) return q; }
       }
+      var all = document.querySelectorAll('video');
+      for (var i = 0; i < all.length; i++) {
+        var r = all[i].getBoundingClientRect();
+        if (x >= r.left && x <= r.right && y >= r.top && y <= r.bottom) return all[i];
+      }
+      return null;
     }
-    if (!v || v.paused) return '';
-    window.__bramanteFast = { video: v, rate: v.playbackRate || 1 };
-    v.playbackRate = 2;
-    return '1';
+    function bubble(v, forward) {
+      var r = v.getBoundingClientRect();
+      var b = document.createElement('div');
+      b.textContent = forward ? '5 s \u00bb' : '\u00ab 5 s';
+      b.style.cssText = 'position:fixed;z-index:2147483647;pointer-events:none;padding:8px 14px;' +
+        'border-radius:20px;background:rgba(0,0,0,.6);color:#fff;font:600 15px sans-serif;' +
+        'transition:opacity .4s;top:' + (r.top + r.height / 2 - 18) + 'px;' +
+        (forward ? 'left:' + (r.right - 90) : 'left:' + (r.left + 20)) + 'px';
+      (document.body || document.documentElement).appendChild(b);
+      setTimeout(function() { b.style.opacity = '0'; }, 450);
+      setTimeout(function() { b.remove(); }, 900);
+    }
+    function apply(v, action, x) {
+      if (action === 'seek') {
+        var r = v.getBoundingClientRect();
+        var rel = (x - r.left) / (r.width || 1);
+        if (rel > 0.35 && rel < 0.65) return false;
+        var forward = rel >= 0.65;
+        var t = v.currentTime + (forward ? 5 : -5);
+        if (isFinite(v.duration)) t = Math.min(t, v.duration - 0.1);
+        v.currentTime = Math.max(0, t);
+        bubble(v, forward);
+        return true;
+      }
+      if (action === 'fast') {
+        if (v.paused) return false;
+        window.__bramanteFast = { video: v, rate: v.playbackRate || 1 };
+        v.playbackRate = 2;
+        return true;
+      }
+      return false;
+    }
+    function report(handled) {
+      try { if (window.BramanteMedia) window.BramanteMedia.frameResult(handled); } catch (e) {}
+    }
+    window.__bramanteMedia = function(action, x, y, nested) {
+      if (action === 'fastEnd') {
+        var f = window.__bramanteFast;
+        if (f) { f.video.playbackRate = f.rate; window.__bramanteFast = null; }
+        var frames = document.querySelectorAll('iframe');
+        for (var i = 0; i < frames.length; i++) {
+          try { frames[i].contentWindow.postMessage({ bramanteMedia: 'fastEnd' }, '*'); } catch (e) {}
+        }
+        return '';
+      }
+      var v = videoAt(x, y);
+      if (v) { var ok = apply(v, action, x); if (nested) report(ok); return ok ? '1' : ''; }
+      var el = document.elementFromPoint(x, y);
+      if (el && el.tagName === 'IFRAME' && el.contentWindow) {
+        var fr = el.getBoundingClientRect();
+        el.contentWindow.postMessage({ bramanteMedia: action, x: x - fr.left, y: y - fr.top }, '*');
+        return 'f';
+      }
+      if (nested) report(false);
+      return '';
+    };
+    window.addEventListener('message', function(e) {
+      var d = e.data;
+      if (d && typeof d === 'object' && d.bramanteMedia) {
+        window.__bramanteMedia(d.bramanteMedia, d.x, d.y, true);
+      }
+    });
   })();
   """
     .trimIndent()
 
 private const val FAST_FORWARD_END_SCRIPT =
-  "(function(){var f=window.__bramanteFast;if(f){f.video.playbackRate=f.rate;window.__bramanteFast=null;}})();"
+  "(window.__bramanteMedia && window.__bramanteMedia('fastEnd', 0, 0));"
 
 private const val IMAGE_TAP_INTERFACE = "BramanteImages"
 
