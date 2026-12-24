@@ -573,7 +573,17 @@ private fun HomeContent(
         visibleItem.offset + visibleItem.size <= layoutInfo.viewportEndOffset
 
     if (!isFullyVisible) {
-      postsListState.animateScrollToItem(targetIndex)
+      // After reading many articles in a row the target is far away: jump there instead of
+      // animating through every card in between (it looked like the list scrolled on its own, with
+      // cards fading over each other).
+      val firstVisible = layoutInfo.visibleItemsInfo.firstOrNull()?.index ?: 0
+      val lastVisible = layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: 0
+      val isNear = targetIndex in (firstVisible - 1)..(lastVisible + 1)
+      if (isNear) {
+        postsListState.animateScrollToItem(targetIndex)
+      } else {
+        postsListState.scrollToItem(targetIndex)
+      }
     }
   }
 
