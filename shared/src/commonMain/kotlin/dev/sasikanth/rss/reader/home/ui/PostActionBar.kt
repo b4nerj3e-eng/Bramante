@@ -147,6 +147,7 @@ internal fun PostActionBar(
   unreadIndicatorCutoutColor: (() -> Color)? = null,
   onMarkAboveAsRead: (() -> Unit)? = null,
   onMarkBelowAsRead: (() -> Unit)? = null,
+  shareOnlyActions: Boolean = false,
 ) {
   val colorScheme = AppTheme.colorScheme
   Row(modifier = modifier, verticalAlignment = Alignment.CenterVertically) {
@@ -154,7 +155,7 @@ internal fun PostActionBar(
       SourceInfo(
         modifier =
           Modifier.weight(1f, fill = false)
-            .widthIn(max = 120.dp)
+            .widthIn(max = if (shareOnlyActions) 220.dp else 120.dp)
             .heightIn(min = IconButtonSize.Small.containerSize)
             .clearAndSetSemantics {},
         feedName = feedName,
@@ -222,6 +223,7 @@ internal fun PostActionBar(
       actionLabels = actionLabels,
       onMarkAboveAsRead = onMarkAboveAsRead,
       onMarkBelowAsRead = onMarkBelowAsRead,
+      shareOnly = shareOnlyActions,
     )
   }
 }
@@ -366,6 +368,7 @@ internal fun PostActions(
   actionLabels: PostActionLabels? = null,
   onMarkAboveAsRead: (() -> Unit)? = null,
   onMarkBelowAsRead: (() -> Unit)? = null,
+  shareOnly: Boolean = false,
   togglePostReadClick: () -> Unit,
 ) {
   Row(
@@ -382,6 +385,31 @@ internal fun PostActions(
           onClick = onCommentsClick,
         )
       }
+    }
+
+    // In the reader, bookmark, read/unread and open website are already in the bottom bar: only
+    // share is offered here, so the source name has room.
+    if (shareOnly) {
+      val coroutineScope = rememberCoroutineScope()
+      val shareHandler = LocalShareHandler.current
+      val snackbarHostState = LocalSnackbarHostState.current
+      val shareLabel = stringResource(Res.string.share)
+      val linkCopiedLabel = stringResource(Res.string.shareLinkCopied)
+      ActionTooltip(label = shareLabel) {
+        IconButton(
+          icon = TwineIcons.Share,
+          contentDescription = shareLabel,
+          size = IconButtonSize.Small,
+          onClick = {
+            coroutineScope.launch {
+              if (shareHandler.share(postLink) == ShareResult.CopiedToClipboard) {
+                snackbarHostState.showSnackbar(linkCopiedLabel)
+              }
+            }
+          },
+        )
+      }
+      return@Row
     }
 
     val bookmarkLabel =

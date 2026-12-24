@@ -79,6 +79,25 @@ jobs:
             --notes "APK de Bramante compilada desde main ($GITHUB_SHA)." \
             --latest
 
+      # Cada compilación de un PR sustituye la APK de la release fija «prueba», así que el enlace
+      # de descarga es siempre el mismo y no hace falta bajar el zip del artefacto.
+      - name: Publish test APK
+        if: github.event_name != 'push'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: 0.1.${{ github.run_number }}
+        run: |
+          apk="$(ls androidApp/build/outputs/apk/foss/release/*.apk | head -n 1)"
+          cp "$apk" "$RUNNER_TEMP/bramante-prueba.apk"
+          notes="Última APK de prueba (versión $VERSION, $GITHUB_SHA). Se sustituye en cada compilación de un PR."
+          if ! gh release view prueba >/dev/null 2>&1; then
+            gh release create prueba --prerelease --latest=false \
+              --target "$GITHUB_SHA" --title "Bramante (prueba)" --notes "$notes"
+          fi
+          gh release upload prueba "$RUNNER_TEMP/bramante-prueba.apk" --clobber
+          gh release edit prueba --prerelease --latest=false --title "Bramante (prueba) $VERSION" --notes "$notes"
+          echo "::notice title=APK de prueba::https://github.com/$GITHUB_REPOSITORY/releases/download/prueba/bramante-prueba.apk"
+
       - name: Remove signing key
         if: always()
         run: rm -f "$RUNNER_TEMP/bramante.jks"

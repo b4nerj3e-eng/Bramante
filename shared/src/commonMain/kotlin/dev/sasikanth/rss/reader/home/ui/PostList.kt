@@ -63,6 +63,7 @@ import dev.sasikanth.rss.reader.utils.LocalPostListStyle
 import dev.sasikanth.rss.reader.utils.PINNED_SOURCES_BOTTOM_BAR_HEIGHT
 import kotlinx.collections.immutable.ImmutableList
 import kotlinx.coroutines.FlowPreview
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.launch
 
@@ -106,7 +107,7 @@ internal fun PostsList(
   isProgrammaticScroll: () -> Boolean = { false },
   onScrollStateChanged: (Boolean) -> Unit = {},
 ) {
-  val itemAnimationsEnabled =
+  val structureAnimationsEnabled =
     rememberItemAnimationsEnabled(
       featuredPosts.isNotEmpty(),
       homeViewMode,
@@ -114,6 +115,17 @@ internal fun PostsList(
       postsSortOrder,
       activeSourceId,
     )
+  // Coming back from the reader, the list jumps to the last article read and posts read in the
+  // meantime can change around it; animating all that made the cards fly past as if the list
+  // scrolled by itself at high speed. Item animations wait until the list has been still a moment.
+  var settledAfterReturn by remember { mutableStateOf(false) }
+  LaunchedEffect(selectedPostIndex) {
+    settledAfterReturn = false
+    delay(ITEM_ANIMATIONS_SETTLE_MILLIS)
+    settledAfterReturn = true
+  }
+  val itemAnimationsEnabled =
+    structureAnimationsEnabled && settledAfterReturn && !isProgrammaticScroll()
 
   val listItemPadding = postListPadding
   val compactItemPadding = compactPostListPadding
@@ -387,6 +399,8 @@ private fun rememberItemAnimationsEnabled(vararg structureInputs: Any?): Boolean
 
   return settledKey === structureKey
 }
+
+private const val ITEM_ANIMATIONS_SETTLE_MILLIS = 2000L
 
 private fun LazyItemScope.animatePostItem(): Modifier =
   Modifier.animateItem(
