@@ -339,6 +339,16 @@ fun App(
           top is Screen.Main || top is Screen.Reader
         }
       }
+    // On a phone-sized screen (folded foldable) the list stays in portrait; an open article follows
+    // the device and can be read in landscape.
+    val smallestSideDp =
+      with(LocalDensity.current) {
+        val size = LocalWindowInfo.current.containerSize
+        minOf(size.width, size.height).toDp()
+      }
+    val isReaderOnTop by
+      remember(backStack) { derivedStateOf { backStack.lastOrNull() is Screen.Reader } }
+    PortraitLock(portrait = smallestSideDp < SplitMinHeight && !isReaderOnTop)
     val isTopScreenFloatingDeckHostState =
       remember(backStack) { derivedStateOf { isFloatingDeckHostBackStack(backStack) } }
     val hasBottomSheetOverlayState =
@@ -1455,6 +1465,7 @@ internal fun calculateReaderPaneWidth(
 // so such windows are
 // treated as expanded.
 private val SplitMinWidth = 660.dp
+private val SplitMinHeight = 480.dp
 
 @Composable
 private fun splitFriendlyWindowInfo(info: WindowAdaptiveInfo): WindowAdaptiveInfo {
@@ -1462,6 +1473,25 @@ private fun splitFriendlyWindowInfo(info: WindowAdaptiveInfo): WindowAdaptiveInf
   val size = LocalWindowInfo.current.containerSize
   val widthDp = with(density) { size.width.toDp() }
   val heightDp = with(density) { size.height.toDp() }
+  // A phone on its side (a folded foldable too) is wide but short: no side-by-side panes there, the
+  // article simply takes the whole landscape screen.
+  if (heightDp < SplitMinHeight) {
+    if (
+      !info.windowSizeClass.isWidthAtLeastBreakpoint(WindowSizeClass.WIDTH_DP_MEDIUM_LOWER_BOUND)
+    ) {
+      return info
+    }
+    return remember(info, heightDp) {
+      WindowAdaptiveInfo(
+        windowSizeClass =
+          WindowSizeClass.BREAKPOINTS_V2.computeWindowSizeClass(
+            widthDp = WindowSizeClass.WIDTH_DP_MEDIUM_LOWER_BOUND.toFloat() - 1f,
+            heightDp = heightDp.value,
+          ),
+        windowPosture = info.windowPosture,
+      )
+    }
+  }
   if (
     info.windowSizeClass.isWidthAtLeastBreakpoint(WindowSizeClass.WIDTH_DP_EXPANDED_LOWER_BOUND) ||
       widthDp < SplitMinWidth
