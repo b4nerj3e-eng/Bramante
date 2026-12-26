@@ -174,6 +174,7 @@ import dev.sasikanth.rss.reader.utils.LocalShowFeedFavIconSetting
 import dev.sasikanth.rss.reader.utils.LocalWindowSizeClass
 import dev.sasikanth.rss.reader.utils.ShortcutDispatcher
 import dev.sasikanth.rss.reader.utils.detectPointerInput
+import dev.sasikanth.rss.reader.utils.heldDuringFullscreenVideo
 import dev.sasikanth.rss.reader.utils.horizontalResizePointerIcon
 import dev.sasikanth.rss.reader.utils.updateWindowBackdropColor
 import kotlin.time.Duration.Companion.milliseconds
@@ -267,7 +268,7 @@ fun App(
       defaultDarkAppColorScheme = darkAppColorScheme(),
     )
   val coroutineScope = rememberCoroutineScope()
-  val windowInfo = splitFriendlyWindowInfo(currentWindowAdaptiveInfoV2())
+  val windowInfo = heldDuringFullscreenVideo(splitFriendlyWindowInfo(currentWindowAdaptiveInfoV2()))
   val snackbarHostState = remember { SnackbarHostState() }
 
   // Desktop installs a dispatcher at the window so shortcuts survive whatever holds focus.
@@ -520,7 +521,7 @@ fun App(
 
       val density = LocalDensity.current
       val layoutDirection = LocalLayoutDirection.current
-      val containerSize = LocalWindowInfo.current.containerSize
+      val containerSize = heldDuringFullscreenVideo(LocalWindowInfo.current.containerSize)
       val windowWidth = with(density) { containerSize.width.toDp() }
       val windowHeight = with(density) { containerSize.height.toDp() }
       // Unfolded phones (narrower than 840 dp) get slimmer minimum panes so both fit side by side.
