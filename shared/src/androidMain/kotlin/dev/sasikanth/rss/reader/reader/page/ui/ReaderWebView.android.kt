@@ -248,13 +248,21 @@ internal actual fun ReaderWebView(
 /**
  * WebView that reloads its page when its width changes a lot, as when a foldable is folded or
  * unfolded. Otherwise the page keeps the layout it got at the old width and, after folding, must be
- * scrolled sideways (also seen in browsers and other apps). Leaving a fullscreen video on a turned
- * screen doesn't count: reloading would stop the video.
+ * scrolled sideways (also seen in browsers and other apps). After leaving a fullscreen video on a
+ * turned screen, reloading would stop the video, so it's done only if the page doesn't fit.
  */
 private class FoldAwareWebView(context: Context) : WebView(context) {
+  private val reloadIfCut = Runnable {
+    if (canScrollHorizontally(1) || canScrollHorizontally(-1)) reload()
+  }
+
   override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
     super.onSizeChanged(w, h, oldw, oldh)
-    if (readerTag?.chromeClient?.recentlyLeftFullscreen == true) return
+    if (readerTag?.chromeClient?.recentlyLeftFullscreen == true) {
+      removeCallbacks(reloadIfCut)
+      postDelayed(reloadIfCut, FIT_CHECK_MILLIS)
+      return
+    }
     if (oldw > 0 && w > 0 && kotlin.math.abs(w - oldw) > oldw / 5 && url != null) {
       post { reload() }
     }
@@ -618,6 +626,7 @@ private fun WebView.runMediaAction(
   }
 }
 
+private const val FIT_CHECK_MILLIS = 800L
 private const val FRAME_RESULT_TIMEOUT_MILLIS = 400L
 
 // Runs in the page and in every embedded frame. Finds the video under a point and seeks it 5 s
@@ -626,6 +635,15 @@ private val MEDIA_FRAME_SCRIPT =
   """
   (function() {
     if (window.__bramanteMedia) return;
+    // The WebView's own video controls leave fullscreen when the device is turned away from the
+    // video's shape (an upright video on a sideways screen). This listener is added before any
+    // video exists, so it runs first and keeps the turn from reaching them.
+    window.addEventListener('orientationchange', function(e) {
+      var el = document.fullscreenElement;
+      if (el && (el instanceof HTMLVideoElement || el.tagName.indexOf('-') > 0)) {
+        e.stopImmediatePropagation();
+      }
+    }, true);
     function videoAt(x, y) {
       var el = document.elementFromPoint(x, y);
       if (el && el.tagName === 'IFRAME') return null;
