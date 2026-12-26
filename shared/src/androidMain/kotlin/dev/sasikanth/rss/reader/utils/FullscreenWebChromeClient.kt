@@ -25,7 +25,11 @@ import android.content.ContextWrapper
 import android.content.pm.ActivityInfo
 import android.graphics.Bitmap
 import android.graphics.Color
+import android.os.Handler
+import android.os.Looper
 import android.os.Message
+import android.os.SystemClock
+import android.provider.Settings
 import android.view.View
 import android.view.ViewGroup
 import android.webkit.CookieManager
@@ -47,6 +51,9 @@ import androidx.core.view.WindowInsetsControllerCompat
  * system bars are hidden, the screen follows the sensor so it can be turned sideways, and back
  * leaves fullscreen.
  *
+ * The app underneath keeps the size it had when the video went fullscreen, so turning the device
+ * doesn't rearrange the article and take the web view (and with it the video) off the screen.
+ *
  * With [allowPopups], windows a page opens after a tap (such as the Disqus sign-in window) open in
  * a full-screen dialog instead of being dropped, and close again when the page closes them or the
  * user presses back.
@@ -66,6 +73,7 @@ internal class FullscreenWebChromeClient(
   private var container: FrameLayout? = null
   private var callback: CustomViewCallback? = null
   private var previousOrientation: Int = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
+  private var leftFullscreenAt = 0L
   private val popups = mutableListOf<Dialog>()
   private val backCallback =
     object : OnBackPressedCallback(false) {
@@ -77,6 +85,12 @@ internal class FullscreenWebChromeClient(
   init {
     (activity as? ComponentActivity)?.onBackPressedDispatcher?.addCallback(backCallback)
   }
+
+  /** True just after leaving fullscreen, while the app takes the size of the turned screen. */
+  val recentlyLeftFullscreen: Boolean
+    get() =
+      leftFullscreenAt != 0L &&
+        SystemClock.uptimeMillis() - leftFullscreenAt < LEFT_FULLSCREEN_WINDOW_MILLIS
 
   override fun onShowCustomView(view: View, callback: CustomViewCallback) {
     val activity = activity
@@ -103,6 +117,7 @@ internal class FullscreenWebChromeClient(
         ViewGroup.LayoutParams.MATCH_PARENT,
       ),
     )
+    AppLayoutFreeze.start(activity)
     customView = view
     container = frame
     this.callback = callback
@@ -130,6 +145,8 @@ internal class FullscreenWebChromeClient(
     container = null
     callback = null
     currentCallback?.onCustomViewHidden()
+    leftFullscreenAt = SystemClock.uptimeMillis()
+    AppLayoutFreeze.end(activity)
   }
 
   override fun onJsAlert(view: WebView, url: String?, message: String?, result: JsResult): Boolean =
@@ -250,6 +267,58 @@ internal class FullscreenWebChromeClient(
     backCallback.remove()
   }
 }
+
+/** Keeps the app's content at a fixed size while a fullscreen video covers it. */
+private object AppLayoutFreeze {
+  private val mainHandler = Handler(Looper.getMainLooper())
+  private var restore: Runnable? = null
+
+  fun start(activity: Activity) {
+    restoreNow()
+    val content = activity.findViewById<ViewGroup>(android.R.id.content)?.getChildAt(0) ?: return
+    if (content.width == 0 || content.height == 0) return
+    val originalWidth = content.layoutParams.width
+    val originalHeight = content.layoutParams.height
+    content.resize(content.width, content.height)
+    FullscreenVideo.isShowing = true
+    restore = Runnable {
+      restore = null
+      content.resize(originalWidth, originalHeight)
+      FullscreenVideo.isShowing = false
+    }
+  }
+
+  fun end(activity: Activity) {
+    val pending = restore ?: return
+    // With auto-rotate off the screen turns back on its own after the video, so the layout waits
+    // for that instead of passing through the sideways size.
+    if (activity.isAutoRotateOff() && !activity.isDestroyed) {
+      mainHandler.postDelayed(pending, TURN_BACK_MILLIS)
+    } else {
+      restoreNow()
+    }
+  }
+
+  private fun restoreNow() {
+    val pending = restore ?: return
+    mainHandler.removeCallbacks(pending)
+    pending.run()
+  }
+
+  private fun View.resize(width: Int, height: Int) {
+    layoutParams =
+      layoutParams.also {
+        it.width = width
+        it.height = height
+      }
+  }
+}
+
+private const val TURN_BACK_MILLIS = 700L
+private const val LEFT_FULLSCREEN_WINDOW_MILLIS = 2000L
+
+private fun Activity.isAutoRotateOff(): Boolean =
+  Settings.System.getInt(contentResolver, Settings.System.ACCELEROMETER_ROTATION, 1) == 0
 
 private tailrec fun Context.findActivity(): Activity? =
   when (this) {

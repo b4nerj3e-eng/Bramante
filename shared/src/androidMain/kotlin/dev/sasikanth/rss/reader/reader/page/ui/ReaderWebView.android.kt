@@ -116,6 +116,7 @@ private object ReaderWebViewCache {
   }
 
   fun park(url: String, webView: WebView) {
+    webView.readerTag?.chromeClient?.onHideCustomView()
     (webView.parent as? ViewGroup)?.removeView(webView)
     webView.evaluateJavascript(PAUSE_MEDIA_SCRIPT, null)
     webView.onPause()
@@ -247,11 +248,13 @@ internal actual fun ReaderWebView(
 /**
  * WebView that reloads its page when its width changes a lot, as when a foldable is folded or
  * unfolded. Otherwise the page keeps the layout it got at the old width and, after folding, must be
- * scrolled sideways (also seen in browsers and other apps).
+ * scrolled sideways (also seen in browsers and other apps). Leaving a fullscreen video on a turned
+ * screen doesn't count: reloading would stop the video.
  */
 private class FoldAwareWebView(context: Context) : WebView(context) {
   override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
     super.onSizeChanged(w, h, oldw, oldh)
+    if (readerTag?.chromeClient?.recentlyLeftFullscreen == true) return
     if (oldw > 0 && w > 0 && kotlin.math.abs(w - oldw) > oldw / 5 && url != null) {
       post { reload() }
     }
