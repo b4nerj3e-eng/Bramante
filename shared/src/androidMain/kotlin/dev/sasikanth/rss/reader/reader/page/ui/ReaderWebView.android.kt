@@ -471,6 +471,7 @@ private fun createReaderWebView(context: Context): WebView {
     )
     if (WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)) {
       WebViewCompat.addDocumentStartJavaScript(this, MEDIA_FRAME_SCRIPT, setOf("*"))
+      WebViewCompat.addDocumentStartJavaScript(this, VIDEO_EMBED_SCRIPT, setOf("*"))
     }
 
     val gestureDetector =
@@ -815,6 +816,49 @@ private val MEDIA_FRAME_SCRIPT =
         window.__bramanteMedia(d.bramanteMedia, d.x, d.y, true);
       }
     });
+  })();
+  """
+    .trimIndent()
+
+// Fixes for videos embedded in other sites' frames, mainly in Disqus comments. Disqus loads its
+// frame without permission for fullscreen, so no video inside a comment can use it; the permission
+// only counts if it's there before the frame loads. Disqus also leaves the video's thumbnail as the
+// background of a box taller than the player, so part of it shows below the video.
+private val VIDEO_EMBED_SCRIPT =
+  """
+  (function() {
+    if (window.__bramanteFrames) return;
+    window.__bramanteFrames = true;
+    var VIDEO_HOST = /(^|\.)(disqus\.com|youtube\.com|youtube-nocookie\.com|vimeo\.com|embedly\.com)$/;
+    function allow(f) {
+      if (f.allowFullscreen) return;
+      var host = '';
+      try { host = new URL(f.src, location.href).hostname; } catch (e) {}
+      if (VIDEO_HOST.test(host)) f.allowFullscreen = true;
+    }
+    var setAttribute = Element.prototype.setAttribute;
+    HTMLIFrameElement.prototype.setAttribute = function() {
+      setAttribute.apply(this, arguments);
+      allow(this);
+    };
+    var src = Object.getOwnPropertyDescriptor(HTMLIFrameElement.prototype, 'src');
+    Object.defineProperty(HTMLIFrameElement.prototype, 'src', {
+      configurable: true,
+      enumerable: src.enumerable,
+      get: src.get,
+      set: function(value) {
+        src.set.call(this, value);
+        allow(this);
+      }
+    });
+    if (location.hostname === 'disqus.com') {
+      document.addEventListener('DOMContentLoaded', function() {
+        var style = document.createElement('style');
+        style.textContent = '.media-activated .media-content-placeholder:has(iframe)' +
+          '{background:none!important;min-height:0!important}';
+        document.head.appendChild(style);
+      });
+    }
   })();
   """
     .trimIndent()
