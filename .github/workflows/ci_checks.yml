@@ -4,6 +4,10 @@ name: CI
 # comprueba que el código compila, y el formato se revisa antes de subir.
 on:
   workflow_dispatch:
+    inputs:
+      jvm_tests:
+        description: Tareas y filtros de los tests en Linux
+        default: ":core:base:jvmTest :core:network:jvmTest :core:data:jvmTest :shared:jvmTest"
 
 concurrency:
   group: ci-${{ github.ref }}
@@ -76,7 +80,9 @@ jobs:
           cache: 'gradle'
 
       - name: JVM Tests
-        run: ./gradlew --continue :core:base:jvmTest :core:network:jvmTest :core:data:jvmTest :shared:jvmTest
+        env:
+          JVM_TESTS: ${{ inputs.jvm_tests }}
+        run: ./gradlew --continue $JVM_TESTS
 
   # Bramante: the emulator often fails to boot on hosted runners, so it only runs on demand.
   android-tests:
