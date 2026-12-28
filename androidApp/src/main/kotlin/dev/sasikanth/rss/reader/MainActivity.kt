@@ -114,7 +114,9 @@ class MainActivity : ComponentActivity() {
   override fun onStop() {
     super.onStop()
     if (!isChangingConfigurations) {
-      (application as ReaderApplication).pushChangesOnBackground()
+      val readerApplication = application as ReaderApplication
+      readerApplication.pushChangesOnBackground()
+      readerApplication.backUpSettingsOnBackground()
     }
   }
 

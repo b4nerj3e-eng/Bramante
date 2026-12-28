@@ -33,6 +33,7 @@ import android.webkit.WebView
 import android.webkit.WebViewClient
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.material3.pulltorefresh.PullToRefreshDefaults
 import androidx.compose.material3.pulltorefresh.rememberPullToRefreshState
 import androidx.compose.runtime.Composable
@@ -59,7 +60,9 @@ import dev.sasikanth.rss.reader.network.NetworkErrorKind
 import dev.sasikanth.rss.reader.network.networkBlockDetector
 import dev.sasikanth.rss.reader.reader.ui.ImageClickEvent
 import dev.sasikanth.rss.reader.reader.ui.LocalOnImageClick
+import dev.sasikanth.rss.reader.reader.ui.LocalReaderFind
 import dev.sasikanth.rss.reader.reader.ui.LocalReaderScrollReporter
+import dev.sasikanth.rss.reader.reader.ui.READER_FIND_DEBOUNCE_MILLIS
 import dev.sasikanth.rss.reader.translation.TranslationOutcome
 import dev.sasikanth.rss.reader.translation.translateToSpanish
 import dev.sasikanth.rss.reader.ui.AppTheme
@@ -257,16 +260,43 @@ internal actual fun ReaderWebView(
     }
   }
 
+  // Search inside the page, with the WebView's own search: it marks the matches and scrolls to
+  // them.
+  val find = LocalReaderFind.current?.takeIf { active && it.isActive }
+  val findQuery = find?.query.orEmpty()
+  LaunchedEffect(webViewRef, find, findQuery, pageLoads) {
+    val webView = webViewRef ?: return@LaunchedEffect
+    if (find == null || findQuery.isBlank()) {
+      webView.setFindListener(null)
+      webView.clearMatches()
+      find?.onResults(matchCount = 0, currentMatch = -1)
+      return@LaunchedEffect
+    }
+    delay(READER_FIND_DEBOUNCE_MILLIS)
+    webView.setFindListener { activeMatch, matchCount, isDoneCounting ->
+      if (isDoneCounting && find.isActive) {
+        find.onResults(
+          matchCount = matchCount,
+          currentMatch = if (matchCount > 0) activeMatch else -1,
+        )
+      }
+    }
+    webView.findAllAsync(findQuery)
+  }
+  LaunchedEffect(webViewRef, find) {
+    find?.steps?.collect { forward -> webViewRef?.findNext(forward) }
+  }
+
   // After following a link inside the page, back returns to the previous page instead of leaving
   // the article.
   NavigationBackHandler(
     state = rememberNavigationEventState(NavigationEventInfo.None),
-    isBackEnabled = active && canGoBack,
+    isBackEnabled = active && canGoBack && find == null,
   ) {
     webViewRef?.goBack()
   }
 
-  Box(modifier = modifier) {
+  Box(modifier = if (find != null) modifier.imePadding() else modifier) {
     AndroidView(
       modifier = Modifier.fillMaxSize(),
       factory = { context ->

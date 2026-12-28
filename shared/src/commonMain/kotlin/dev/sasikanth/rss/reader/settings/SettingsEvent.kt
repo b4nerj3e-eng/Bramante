@@ -105,6 +105,14 @@ sealed interface SettingsEvent {
 
   data class UpdateVpnDisconnectHours(val value: Int) : SettingsEvent
 
+  data class ToggleCheckUpdates(val value: Boolean) : SettingsEvent
+
+  data object CheckUpdatesNow : SettingsEvent
+
+  data class ToggleAutoBackup(val value: Boolean) : SettingsEvent
+
+  data class ToggleFeedWatch(val value: Boolean) : SettingsEvent
+
   data object RefreshImageCacheSize : SettingsEvent
 
   data object ClearImageCache : SettingsEvent

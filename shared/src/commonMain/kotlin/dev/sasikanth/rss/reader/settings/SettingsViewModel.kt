@@ -56,6 +56,7 @@ import dev.sasikanth.rss.reader.data.sync.SyncCoordinator
 import dev.sasikanth.rss.reader.data.sync.SyncState
 import dev.sasikanth.rss.reader.data.sync.auth.OAuthManager
 import dev.sasikanth.rss.reader.notifications.Notifier
+import dev.sasikanth.rss.reader.update.AppUpdateChecker
 import dev.sasikanth.rss.reader.utils.Constants
 import kotlin.time.Instant
 import kotlinx.coroutines.Dispatchers
@@ -95,6 +96,7 @@ class SettingsViewModel(
   private val imageLoader: ImageLoader,
   private val blockedWordsRepository: BlockedWordsRepository,
   private val settingsBackupManager: SettingsBackupManager,
+  private val appUpdateChecker: AppUpdateChecker,
   val availableProviders: Set<CloudServiceProvider>,
 ) : ViewModel() {
 
@@ -287,6 +289,25 @@ class SettingsViewModel(
       }
       .launchIn(viewModelScope)
 
+    combine(
+        settingsRepository.checkUpdates,
+        appUpdateChecker.status,
+        settingsRepository.autoBackup,
+        settingsRepository.lastAutoBackup,
+        settingsRepository.feedWatch,
+      ) { checkUpdates, appUpdateStatus, autoBackup, lastAutoBackupAt, feedWatch ->
+        _state.update {
+          it.copy(
+            checkUpdates = checkUpdates,
+            appUpdateStatus = appUpdateStatus,
+            autoBackup = autoBackup,
+            lastAutoBackupAt = lastAutoBackupAt,
+            feedWatch = feedWatch,
+          )
+        }
+      }
+      .launchIn(viewModelScope)
+
     settingsRepository.syncOnAppLaunch
       .onEach { enabled -> _state.update { it.copy(syncOnAppLaunch = enabled) } }
       .launchIn(viewModelScope)
@@ -394,6 +415,13 @@ class SettingsViewModel(
         viewModelScope.launch { settingsRepository.updateVpnTunnel(event.value) }
       is SettingsEvent.UpdateVpnDisconnectHours ->
         viewModelScope.launch { settingsRepository.updateVpnDisconnectHours(event.value) }
+      is SettingsEvent.ToggleCheckUpdates ->
+        viewModelScope.launch { settingsRepository.toggleCheckUpdates(event.value) }
+      SettingsEvent.CheckUpdatesNow -> viewModelScope.launch { appUpdateChecker.checkNow() }
+      is SettingsEvent.ToggleAutoBackup ->
+        viewModelScope.launch { settingsRepository.toggleAutoBackup(event.value) }
+      is SettingsEvent.ToggleFeedWatch ->
+        viewModelScope.launch { settingsRepository.toggleFeedWatch(event.value) }
       SettingsEvent.RefreshImageCacheSize -> refreshImageCacheSize()
       SettingsEvent.ClearImageCache -> clearImageCache()
       SettingsEvent.ExportSettingsBackup ->

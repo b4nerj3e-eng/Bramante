@@ -65,6 +65,8 @@ jobs:
           path: androidApp/build/outputs/apk/foss/release/*.apk
           retention-days: 30
 
+      # La app busca aquí las versiones nuevas: el último número de la etiqueta tiene que ser
+      # siempre el código de versión de la APK (AppUpdateChecker.kt).
       - name: Publish release
         if: github.event_name == 'push' && github.ref == 'refs/heads/main'
         env:

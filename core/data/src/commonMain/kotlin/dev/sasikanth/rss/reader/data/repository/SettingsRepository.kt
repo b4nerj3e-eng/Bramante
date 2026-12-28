@@ -94,6 +94,15 @@ class SettingsRepository(
   private val vpnAssistKey = booleanPreferencesKey("bramante_vpn_assist")
   private val vpnTunnelKey = stringPreferencesKey("bramante_vpn_tunnel")
   private val vpnDisconnectHoursKey = intPreferencesKey("bramante_vpn_disconnect_hours")
+  private val checkUpdatesKey = booleanPreferencesKey("bramante_check_updates")
+  private val lastUpdateCheckKey = longPreferencesKey("bramante_last_update_check")
+  private val dismissedUpdateKey = intPreferencesKey("bramante_dismissed_update")
+  private val autoBackupKey = booleanPreferencesKey("bramante_auto_backup")
+  private val lastAutoBackupKey = longPreferencesKey("bramante_last_auto_backup")
+  private val autoBackupHashKey = intPreferencesKey("bramante_auto_backup_hash")
+  private val feedWatchKey = booleanPreferencesKey("bramante_feed_watch")
+  private val lastFeedWatchKey = longPreferencesKey("bramante_last_feed_watch")
+  private val reportedFeedIdsKey = stringSetPreferencesKey("bramante_reported_feed_ids")
   private val enableNotificationsKey = booleanPreferencesKey("enable_notifications")
   private val groupByFeedNotificationsKey = booleanPreferencesKey("group_by_feed_notifications")
   private val downloadFullContentKey = booleanPreferencesKey("download_full_content")
@@ -262,6 +271,73 @@ class SettingsRepository(
     dataStore.data
       .map { preferences -> preferences[blockImagesKey] ?: false }
       .distinctUntilChanged()
+
+  val checkUpdates: Flow<Boolean> =
+    dataStore.data
+      .map { preferences -> preferences[checkUpdatesKey] ?: true }
+      .distinctUntilChanged()
+
+  suspend fun toggleCheckUpdates(value: Boolean) {
+    dataStore.edit { preferences -> preferences[checkUpdatesKey] = value }
+  }
+
+  suspend fun lastUpdateCheck(): Instant? =
+    dataStore.data.first()[lastUpdateCheckKey]?.let { Instant.fromEpochMilliseconds(it) }
+
+  suspend fun updateLastUpdateCheck(value: Instant) {
+    dataStore.edit { preferences -> preferences[lastUpdateCheckKey] = value.toEpochMilliseconds() }
+  }
+
+  /** Version code of the update the user chose not to install. */
+  suspend fun dismissedUpdate(): Int = dataStore.data.first()[dismissedUpdateKey] ?: 0
+
+  suspend fun dismissUpdate(versionCode: Int) {
+    dataStore.edit { preferences -> preferences[dismissedUpdateKey] = versionCode }
+  }
+
+  val autoBackup: Flow<Boolean> =
+    dataStore.data.map { preferences -> preferences[autoBackupKey] ?: true }.distinctUntilChanged()
+
+  suspend fun toggleAutoBackup(value: Boolean) {
+    dataStore.edit { preferences -> preferences[autoBackupKey] = value }
+  }
+
+  val lastAutoBackup: Flow<Instant?> =
+    dataStore.data
+      .map { preferences ->
+        preferences[lastAutoBackupKey]?.let { Instant.fromEpochMilliseconds(it) }
+      }
+      .distinctUntilChanged()
+
+  suspend fun autoBackupHash(): Int? = dataStore.data.first()[autoBackupHashKey]
+
+  suspend fun autoBackupSaved(contentHash: Int, savedAt: Instant) {
+    dataStore.edit { preferences ->
+      preferences[autoBackupHashKey] = contentHash
+      preferences[lastAutoBackupKey] = savedAt.toEpochMilliseconds()
+    }
+  }
+
+  val feedWatch: Flow<Boolean> =
+    dataStore.data.map { preferences -> preferences[feedWatchKey] ?: true }.distinctUntilChanged()
+
+  suspend fun toggleFeedWatch(value: Boolean) {
+    dataStore.edit { preferences -> preferences[feedWatchKey] = value }
+  }
+
+  suspend fun lastFeedWatch(): Instant? =
+    dataStore.data.first()[lastFeedWatchKey]?.let { Instant.fromEpochMilliseconds(it) }
+
+  suspend fun updateLastFeedWatch(value: Instant) {
+    dataStore.edit { preferences -> preferences[lastFeedWatchKey] = value.toEpochMilliseconds() }
+  }
+
+  /** Feeds with problems the user has already been told about. */
+  suspend fun reportedFeedIds(): Set<String> = dataStore.data.first()[reportedFeedIdsKey].orEmpty()
+
+  suspend fun updateReportedFeedIds(value: Set<String>) {
+    dataStore.edit { preferences -> preferences[reportedFeedIdsKey] = value }
+  }
 
   val vpnAssist: Flow<Boolean> =
     dataStore.data.map { preferences -> preferences[vpnAssistKey] ?: false }.distinctUntilChanged()
@@ -733,6 +809,18 @@ class SettingsRepository(
         installDateKey.name,
         userSessionCountKey.name,
         lastReviewPromptDateKey.name,
+        lastUpdateCheckKey.name,
+        dismissedUpdateKey.name,
+        lastAutoBackupKey.name,
+        autoBackupHashKey.name,
+        lastFeedWatchKey.name,
+        reportedFeedIdsKey.name,
+        discoveryFeedsCacheKey.name,
+        discoveryFeedsLastFetchTimeKey.name,
+        lastSeenChangelogVersionKey.name,
+        // Written by RefreshPolicy in this same store on every sync.
+        "pref_last_updated_at",
+        "pref_last_sync_time",
       )
 
   suspend fun clear() {
