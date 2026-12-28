@@ -48,17 +48,16 @@ class PostPlaceholderTest {
 
   @Test
   fun matrix() {
-    for (start in listOf(96, 200, 300, 600)) {
-      for (loadMillis in listOf(0L, 15L)) {
+    for (start in listOf(96, 130, 180, 260)) {
+      for (loadMillis in listOf(5L, 25L, 60L)) {
         for (invalidate in listOf(false, true)) {
-          for (animate in listOf(false, true)) {
-            val empty = run(start, loadMillis, invalidate, animate) {}
-            val sized =
-              run(start, loadMillis, invalidate, animate) { PostPlaceholder(HomeViewMode.Default) }
-            println("BRAMANTE start=$start load=$loadMillis inv=$invalidate anim=$animate")
-            println("BRAMANTE    empty $empty")
-            println("BRAMANTE    sized $sized")
-          }
+          val animate = true
+          val empty = run(start, loadMillis, invalidate, animate) {}
+          val sized =
+            run(start, loadMillis, invalidate, animate) { PostPlaceholder(HomeViewMode.Default) }
+          println("BRAMANTE start=$start load=$loadMillis marksRead=$invalidate")
+          println("BRAMANTE    empty $empty")
+          println("BRAMANTE    sized $sized")
         }
       }
     }
@@ -74,6 +73,7 @@ class PostPlaceholderTest {
   ): String = runBlocking {
     var refreshes = 0
     var source: PostsSource? = null
+    var marked = 0
     val pager =
       Pager(config = PagingConfig(pageSize = 20, enablePlaceholders = true, jumpThreshold = 60)) {
         PostsSource(loadMillis, onRefresh = { refreshes++ }).also { source = it }
@@ -87,14 +87,36 @@ class PostPlaceholderTest {
         androidx.compose.runtime.LaunchedEffect(posts.itemCount > 0) {
           if (posts.itemCount > 0) state.scrollToItem(start + 1, -60)
         }
-        LazyColumn(state = state) {
+        androidx.compose.runtime.LaunchedEffect(Unit) {
+          if (!invalidate) return@LaunchedEffect
+          // Posts that leave through the top are marked as read, which reloads the list.
+          var previous = emptyMap<Any, Int>()
+          androidx.compose.runtime
+            .snapshotFlow { state.layoutInfo.visibleItemsInfo.associate { it.key to it.index } }
+            .collect { visible ->
+              val hidden =
+                previous.filter {
+                  it.key is String && it.key !in visible && it.value < state.firstVisibleItemIndex
+                }
+              previous = visible
+              if (hidden.isNotEmpty()) {
+                marked += hidden.size
+                delay(100)
+                source?.invalidate()
+              }
+            }
+        }
+        LazyColumn(
+          state = state,
+          contentPadding = androidx.compose.foundation.layout.PaddingValues(bottom = 200.dp),
+        ) {
           item(key = "featured") { Spacer(Modifier) }
           items(count = posts.itemCount, key = { i -> posts.peek(i)?.let { "post_$it" } ?: i }) {
             index ->
             val modifier = if (animate) Modifier.animateItem() else Modifier
             val post = posts[index]
             if (post == null) placeholder()
-            else Spacer(modifier.height((150 + post % 5 * 40).dp))
+            else Spacer(modifier.height((300 + post % 5 * 40).dp))
           }
         }
       }
@@ -103,7 +125,6 @@ class PostPlaceholderTest {
       val trace = mutableListOf<String>()
       val counts = mutableListOf<Int>()
       repeat(4) { round ->
-        if (round == 2 && invalidate) source?.invalidate()
         repeat(50) {
           scene.render(time)
           time += 16_000_000L
@@ -114,7 +135,7 @@ class PostPlaceholderTest {
         }
         counts += refreshes
       }
-      "refreshes=$counts positions=${trace.size} ${trace.takeLast(12)}"
+      "refreshes=$counts marked=$marked positions=${trace.size} ${trace.takeLast(12)}"
     } finally {
       scene.close()
       Dispatchers.resetMain()
@@ -129,7 +150,7 @@ class PostPlaceholderTest {
 
     override suspend fun load(params: LoadParams<Int>): LoadResult<Int, Int> {
       if (params is LoadParams.Refresh) onRefresh()
-      if (loadMillis > 0) delay(loadMillis)
+      kotlinx.coroutines.withContext(Dispatchers.IO) { Thread.sleep(loadMillis) }
       val key = params.key ?: 0
       val start = if (params is LoadParams.Prepend) key - params.loadSize else key
       val from = start.coerceAtLeast(0)
