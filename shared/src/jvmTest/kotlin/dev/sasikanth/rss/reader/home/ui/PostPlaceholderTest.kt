@@ -20,7 +20,8 @@ package dev.sasikanth.rss.reader.home.ui
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.runtime.Composable
+import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.ImageComposeScene
 import androidx.compose.ui.Modifier
@@ -29,11 +30,12 @@ import androidx.paging.Pager
 import androidx.paging.PagingConfig
 import androidx.paging.PagingSource
 import androidx.paging.PagingState
-import androidx.paging.cachedIn
 import androidx.paging.compose.collectAsLazyPagingItems
 import dev.sasikanth.rss.reader.data.repository.HomeViewMode
 import kotlin.coroutines.ContinuationInterceptor
 import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertTrue
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -44,109 +46,69 @@ import kotlinx.coroutines.test.setMain
 
 class PostPlaceholderTest {
 
+  /**
+   * Coming back after reading many articles, the list jumps to one that isn't loaded. With empty
+   * placeholders it ended up somewhere else, after reloading other parts of the list.
+   */
   @Test
-  fun matrix() {
-    for (start in listOf(40, 96, 260, 500)) {
-      for (loadMillis in listOf(5L, 40L)) {
-        for (invalidate in listOf(false, true)) {
-          val animate = true
-          val empty = run(start, loadMillis, invalidate, animate) {}
-          val sized =
-            run(start, loadMillis, invalidate, animate) { PostPlaceholder(HomeViewMode.Default) }
-          println("BRAMANTE start=$start load=$loadMillis marksRead=$invalidate")
-          println("BRAMANTE    empty $empty")
-          println("BRAMANTE    sized $sized")
-        }
+  fun listStaysAtThePostItJumpsTo() {
+    HomeViewMode.entries.forEach { viewMode ->
+      listOf(96, 260, 500).forEach { target ->
+        val result = jumpTo(target, viewMode)
+
+        assertEquals(target, result.firstVisibleItemIndex, "$viewMode, post $target")
+        assertTrue(
+          result.refreshes <= 2,
+          "$viewMode, post $target: loaded ${result.refreshes} times",
+        )
       }
     }
   }
 
   @OptIn(ExperimentalCoroutinesApi::class, ExperimentalComposeUiApi::class)
-  private fun run(
-    start: Int,
-    loadMillis: Long,
-    invalidate: Boolean,
-    animate: Boolean,
-    placeholder: @Composable () -> Unit,
-  ): String = runBlocking {
+  private fun jumpTo(target: Int, viewMode: HomeViewMode): Result = runBlocking {
     var refreshes = 0
-    var source: PostsSource? = null
-    var marked = 0
     val pager =
       Pager(config = PagingConfig(pageSize = 20, enablePlaceholders = true, jumpThreshold = 60)) {
-        PostsSource(loadMillis, onRefresh = { refreshes++ }).also { source = it }
+        PostsSource(onRefresh = { refreshes++ })
       }
     val dispatcher = coroutineContext[ContinuationInterceptor] as CoroutineDispatcher
-    val cacheScope =
-      kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.SupervisorJob() + dispatcher)
-    val cached = pager.flow.cachedIn(cacheScope)
     Dispatchers.setMain(dispatcher)
-    val state = androidx.compose.foundation.lazy.LazyListState(0)
+    val listState = LazyListState()
     val scene =
       ImageComposeScene(width = 400, height = 800, coroutineContext = dispatcher) {
-        val posts = cached.collectAsLazyPagingItems()
-        androidx.compose.runtime.LaunchedEffect(posts.itemCount > 0) {
-          if (posts.itemCount > 0) state.scrollToItem(start + 1, -60)
+        val posts = pager.flow.collectAsLazyPagingItems()
+        LaunchedEffect(posts.itemCount > 0) {
+          if (posts.itemCount > 0) listState.scrollToItem(target)
         }
-        androidx.compose.runtime.LaunchedEffect(Unit) {
-          if (!invalidate) return@LaunchedEffect
-          // Posts that leave through the top are marked as read, which reloads the list.
-          var previous = emptyMap<Any, Int>()
-          androidx.compose.runtime
-            .snapshotFlow { state.layoutInfo.visibleItemsInfo.associate { it.key to it.index } }
-            .collect { visible ->
-              val hidden =
-                previous.filter {
-                  it.key is String && it.key !in visible && it.value < state.firstVisibleItemIndex
-                }
-              previous = visible
-              if (hidden.isNotEmpty()) {
-                marked += hidden.size
-                delay(100)
-                source?.invalidate()
-              }
-            }
-        }
-        androidx.compose.ui.layout.LookaheadScope {
-          LazyColumn(
-            state = state,
-            contentPadding = androidx.compose.foundation.layout.PaddingValues(bottom = 200.dp),
-          ) {
-            item(key = "featured") { Spacer(Modifier) }
-            items(count = posts.itemCount, key = { i -> posts.peek(i)?.let { "post_$it" } ?: i }) {
-              index ->
-              val modifier = if (animate) Modifier.animateItem() else Modifier
-              val post = posts[index]
-              if (post == null) placeholder() else Spacer(modifier.height((300 + post % 5 * 40).dp))
+        LazyColumn(state = listState) {
+          items(
+            count = posts.itemCount,
+            key = { index -> posts.peek(index)?.let { "post_$it" } ?: index },
+          ) { index ->
+            if (posts[index] == null) {
+              PostPlaceholder(viewMode)
+            } else {
+              Spacer(Modifier.height(300.dp))
             }
           }
         }
       }
     try {
-      var time = 0L
-      val trace = mutableListOf<String>()
-      val counts = mutableListOf<Int>()
-      repeat(4) { round ->
-        repeat(50) {
-          scene.render(time)
-          time += 16_000_000L
-          delay(4)
-          val now =
-            "${state.firstVisibleItemIndex}/${state.layoutInfo.visibleItemsInfo.lastOrNull()?.index}"
-          if (trace.lastOrNull() != now) trace += now
-        }
-        counts += refreshes
+      repeat(60) { frame ->
+        scene.render(frame * 16_000_000L)
+        delay(4)
       }
-      "refreshes=$counts marked=$marked positions=${trace.size} ${trace.takeLast(12)}"
+      Result(listState.firstVisibleItemIndex, refreshes)
     } finally {
       scene.close()
-      cacheScope.coroutineContext[kotlinx.coroutines.Job]?.cancel()
       Dispatchers.resetMain()
     }
   }
 
-  private class PostsSource(private val loadMillis: Long, private val onRefresh: () -> Unit) :
-    PagingSource<Int, Int>() {
+  private class Result(val firstVisibleItemIndex: Int, val refreshes: Int)
+
+  private class PostsSource(private val onRefresh: () -> Unit) : PagingSource<Int, Int>() {
     override val jumpingSupported = true
 
     override fun getRefreshKey(state: PagingState<Int, Int>): Int? =
@@ -154,11 +116,10 @@ class PostPlaceholderTest {
 
     override suspend fun load(params: LoadParams<Int>): LoadResult<Int, Int> {
       if (params is LoadParams.Refresh) onRefresh()
-      kotlinx.coroutines.withContext(Dispatchers.IO) { Thread.sleep(loadMillis) }
       val key = params.key ?: 0
-      val start = if (params is LoadParams.Prepend) key - params.loadSize else key
-      val from = start.coerceAtLeast(0)
-      val to = (start + params.loadSize).coerceAtMost(POST_COUNT)
+      val from = if (params is LoadParams.Prepend) (key - params.loadSize).coerceAtLeast(0) else key
+      val to =
+        if (params is LoadParams.Prepend) key else (key + params.loadSize).coerceAtMost(POST_COUNT)
       return LoadResult.Page(
         data = (from until to).toList(),
         prevKey = from.takeIf { it > 0 },

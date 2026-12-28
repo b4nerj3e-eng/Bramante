@@ -390,7 +390,7 @@ internal fun PostsList(
 /**
  * Holds the place of a post that hasn't been loaded yet. It must take up space: with an empty item,
  * the list went through hundreds of them to fill the screen, each one asked to load the posts
- * around it, and the list never stopped jumping between one part and another.
+ * around it, and the list jumped to other parts instead of staying where it was.
  */
 @Composable
 internal fun PostPlaceholder(homeViewMode: HomeViewMode) {
