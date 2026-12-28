@@ -138,6 +138,7 @@ import dev.sasikanth.rss.reader.ui.FloatingEnterEffectSpec
 import dev.sasikanth.rss.reader.ui.FloatingExitEffectSpec
 import dev.sasikanth.rss.reader.ui.LocalAppAmbientBackdropController
 import dev.sasikanth.rss.reader.ui.LocalDynamicColorState
+import dev.sasikanth.rss.reader.ui.LocalNavAnimatedContentScopeOrNull
 import dev.sasikanth.rss.reader.ui.getOverriddenColorScheme
 import dev.sasikanth.rss.reader.ui.lightEnterVertical
 import dev.sasikanth.rss.reader.ui.lightExitVertical
@@ -416,9 +417,18 @@ private fun HomeContent(
   val featuredPostsPagerState = rememberPagerState(pageCount = { featuredPosts.size })
   val currentFeaturedPosts by rememberUpdatedState(featuredPosts)
   var programmaticScrollCount by remember { mutableIntStateOf(0) }
+  // Coming back from the reader, the list slides in inside a shared-element (lookahead) transition.
+  // Jumping the list to another position during that transition made the cards fly past and
+  // overlap, half transparent. Jumps wait until the transition has finished.
+  val navAnimatedContentScope = LocalNavAnimatedContentScopeOrNull.current
+  val currentNavAnimatedContentScope by rememberUpdatedState(navAnimatedContentScope)
+  val awaitNavTransitionIdle: suspend () -> Unit = remember {
+    { snapshotFlow { currentNavAnimatedContentScope?.transition?.isRunning == true }.first { !it } }
+  }
   val runProgrammaticScroll: suspend (suspend () -> Unit) -> Unit =
     remember(postsListState, featuredPostsPagerState, dispatch) {
       { block ->
+        awaitNavTransitionIdle()
         programmaticScrollCount++
         dispatch(HomeEvent.SyncVisiblePosts(emptyMap()))
         try {
@@ -573,6 +583,7 @@ private fun HomeContent(
         visibleItem.offset + visibleItem.size <= layoutInfo.viewportEndOffset
 
     if (!isFullyVisible) {
+      awaitNavTransitionIdle()
       // After reading many articles in a row the target is far away: jump there instead of
       // animating through every card in between (it looked like the list scrolled on its own, with
       // cards fading over each other).
