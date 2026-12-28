@@ -20,7 +20,6 @@ package dev.sasikanth.rss.reader.home.ui
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.ImageComposeScene
@@ -30,12 +29,11 @@ import androidx.paging.Pager
 import androidx.paging.PagingConfig
 import androidx.paging.PagingSource
 import androidx.paging.PagingState
+import androidx.paging.cachedIn
 import androidx.paging.compose.collectAsLazyPagingItems
 import dev.sasikanth.rss.reader.data.repository.HomeViewMode
 import kotlin.coroutines.ContinuationInterceptor
 import kotlin.test.Test
-import kotlin.test.assertEquals
-import kotlin.test.assertTrue
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -48,8 +46,8 @@ class PostPlaceholderTest {
 
   @Test
   fun matrix() {
-    for (start in listOf(96, 130, 180, 260)) {
-      for (loadMillis in listOf(5L, 25L, 60L)) {
+    for (start in listOf(40, 96, 260, 500)) {
+      for (loadMillis in listOf(5L, 40L)) {
         for (invalidate in listOf(false, true)) {
           val animate = true
           val empty = run(start, loadMillis, invalidate, animate) {}
@@ -79,11 +77,14 @@ class PostPlaceholderTest {
         PostsSource(loadMillis, onRefresh = { refreshes++ }).also { source = it }
       }
     val dispatcher = coroutineContext[ContinuationInterceptor] as CoroutineDispatcher
+    val cacheScope =
+      kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.SupervisorJob() + dispatcher)
+    val cached = pager.flow.cachedIn(cacheScope)
     Dispatchers.setMain(dispatcher)
     val state = androidx.compose.foundation.lazy.LazyListState(0)
     val scene =
       ImageComposeScene(width = 400, height = 800, coroutineContext = dispatcher) {
-        val posts = pager.flow.collectAsLazyPagingItems()
+        val posts = cached.collectAsLazyPagingItems()
         androidx.compose.runtime.LaunchedEffect(posts.itemCount > 0) {
           if (posts.itemCount > 0) state.scrollToItem(start + 1, -60)
         }
@@ -106,17 +107,18 @@ class PostPlaceholderTest {
               }
             }
         }
-        LazyColumn(
-          state = state,
-          contentPadding = androidx.compose.foundation.layout.PaddingValues(bottom = 200.dp),
-        ) {
-          item(key = "featured") { Spacer(Modifier) }
-          items(count = posts.itemCount, key = { i -> posts.peek(i)?.let { "post_$it" } ?: i }) {
-            index ->
-            val modifier = if (animate) Modifier.animateItem() else Modifier
-            val post = posts[index]
-            if (post == null) placeholder()
-            else Spacer(modifier.height((300 + post % 5 * 40).dp))
+        androidx.compose.ui.layout.LookaheadScope {
+          LazyColumn(
+            state = state,
+            contentPadding = androidx.compose.foundation.layout.PaddingValues(bottom = 200.dp),
+          ) {
+            item(key = "featured") { Spacer(Modifier) }
+            items(count = posts.itemCount, key = { i -> posts.peek(i)?.let { "post_$it" } ?: i }) {
+              index ->
+              val modifier = if (animate) Modifier.animateItem() else Modifier
+              val post = posts[index]
+              if (post == null) placeholder() else Spacer(modifier.height((300 + post % 5 * 40).dp))
+            }
           }
         }
       }
@@ -138,11 +140,13 @@ class PostPlaceholderTest {
       "refreshes=$counts marked=$marked positions=${trace.size} ${trace.takeLast(12)}"
     } finally {
       scene.close()
+      cacheScope.coroutineContext[kotlinx.coroutines.Job]?.cancel()
       Dispatchers.resetMain()
     }
   }
 
-  private class PostsSource(private val loadMillis: Long, private val onRefresh: () -> Unit) : PagingSource<Int, Int>() {
+  private class PostsSource(private val loadMillis: Long, private val onRefresh: () -> Unit) :
+    PagingSource<Int, Int>() {
     override val jumpingSupported = true
 
     override fun getRefreshKey(state: PagingState<Int, Int>): Int? =
