@@ -177,9 +177,11 @@ import org.jetbrains.compose.resources.getPluralString
 import org.jetbrains.compose.resources.getString
 import org.jetbrains.compose.resources.stringResource
 import twine.shared.generated.resources.Res
+import twine.shared.generated.resources.feedHealthRetry
 import twine.shared.generated.resources.noFeeds
 import twine.shared.generated.resources.noNewPosts
 import twine.shared.generated.resources.postsMarkedAsRead
+import twine.shared.generated.resources.settingsSyncStatusFailure
 import twine.shared.generated.resources.swipeLeftGetStarted
 import twine.shared.generated.resources.swipeRightGetStarted
 import twine.shared.generated.resources.undo
@@ -289,6 +291,22 @@ internal fun HomeScreen(
       }
     }
     launch { viewModel.openPost.collect { (index, post) -> latestOpenPost(index, post) } }
+  }
+
+  LaunchedEffect(state.syncError) {
+    val error = state.syncError ?: return@LaunchedEffect
+    val title = getString(Res.string.settingsSyncStatusFailure)
+    val detail = error.message?.takeIf { it.isNotBlank() }
+    val result =
+      snackbarHostState.showSnackbar(
+        message = if (detail != null) "$title: $detail" else title,
+        actionLabel = getString(Res.string.feedHealthRetry),
+        duration = SnackbarDuration.Long,
+      )
+    viewModel.dispatch(HomeEvent.SyncErrorShown(error))
+    if (result == SnackbarResult.ActionPerformed) {
+      viewModel.dispatch(HomeEvent.OnSwipeToRefresh)
+    }
   }
 
   // Keyed to the window, not the pane, so the featured section stays hidden when this

@@ -91,6 +91,8 @@ import twine.shared.generated.resources.settingsSyncDropbox
 import twine.shared.generated.resources.settingsSyncFreshRSS
 import twine.shared.generated.resources.settingsSyncGoogleDrive
 import twine.shared.generated.resources.settingsSyncMiniflux
+import twine.shared.generated.resources.settingsSyncOnAppLaunchSubtitle
+import twine.shared.generated.resources.settingsSyncOnAppLaunchTitle
 import twine.shared.generated.resources.settingsSyncStatusFailure
 import twine.shared.generated.resources.switchServiceDescription
 import twine.shared.generated.resources.switchServiceTitle
@@ -326,6 +328,15 @@ private fun SettingsServicesContent(
             subtitle = stringResource(Res.string.enableAutoSyncDesc),
             checked = state.enableAutoSync,
             onValueChanged = { newValue -> dispatch(SettingsEvent.ToggleAutoSync(newValue)) },
+          )
+        }
+
+        item {
+          SettingsSwitchItem(
+            title = stringResource(Res.string.settingsSyncOnAppLaunchTitle),
+            subtitle = stringResource(Res.string.settingsSyncOnAppLaunchSubtitle),
+            checked = state.syncOnAppLaunch,
+            onValueChanged = { newValue -> dispatch(SettingsEvent.ToggleSyncOnAppLaunch(newValue)) },
           )
         }
 

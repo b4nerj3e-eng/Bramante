@@ -111,6 +111,13 @@ class MainActivity : ComponentActivity() {
     GlanceWidgetUpdater.update(this)
   }
 
+  override fun onStop() {
+    super.onStop()
+    if (!isChangingConfigurations) {
+      (application as ReaderApplication).pushChangesOnBackground()
+    }
+  }
+
   override fun onDestroy() {
     PermissionRequestBridge.unregister()
     super.onDestroy()

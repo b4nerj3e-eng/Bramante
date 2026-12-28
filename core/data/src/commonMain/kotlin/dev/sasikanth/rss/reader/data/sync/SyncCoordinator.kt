@@ -79,6 +79,16 @@ interface SyncCoordinator {
    * on every added feed.
    */
   fun triggerFeedPush() {}
+
+  /**
+   * Pushes read and bookmark changes right away for accounts that keep them on a server, for
+   * example when the app goes to the background. File based accounts sync whole snapshots, so they
+   * are left to the periodic sync.
+   */
+  suspend fun pushOnBackground(): Boolean = false
+
+  /** Non-suspending version of [pushOnBackground]. */
+  fun triggerPushOnBackground() {}
 }
 
 sealed interface SyncState {

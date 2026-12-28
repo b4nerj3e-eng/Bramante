@@ -256,6 +256,8 @@
   <string name="cdWatchVideo">Ver vídeo</string>
   <string name="enableAutoSyncTitle">Sincronizar en segundo plano</string>
   <string name="enableAutoSyncDesc">Los artículos se descargarán en segundo plano</string>
+  <string name="settingsSyncOnAppLaunchTitle">Sincronizar al abrir</string>
+  <string name="settingsSyncOnAppLaunchSubtitle">Busca artículos nuevos cada vez que se inicia Bramante</string>
   <string name="showFeedFavIconTitle">Usar iconos de la web en fuentes nuevas</string>
   <string name="showFeedFavIconDesc">Define el icono con el que empiezan las fuentes nuevas. Puedes cambiarlo en cada fuente cuando quieras.</string>
   <string name="settingsShowFeaturedSectionTitle">Mostrar destacados</string>

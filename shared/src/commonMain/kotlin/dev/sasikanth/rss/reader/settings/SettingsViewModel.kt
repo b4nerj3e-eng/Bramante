@@ -287,6 +287,10 @@ class SettingsViewModel(
       }
       .launchIn(viewModelScope)
 
+    settingsRepository.syncOnAppLaunch
+      .onEach { enabled -> _state.update { it.copy(syncOnAppLaunch = enabled) } }
+      .launchIn(viewModelScope)
+
     syncCoordinator.syncState
       .onEach { syncState ->
         _state.update {
@@ -343,6 +347,7 @@ class SettingsViewModel(
       is SettingsEvent.ToggleShowReaderView -> toggleShowReaderView(event.value)
       is SettingsEvent.ToggleAlwaysFetchSourceArticle -> toggleAlwaysFetchSourceArticle(event.value)
       is SettingsEvent.ToggleAutoSync -> toggleAutoSync(event.value)
+      is SettingsEvent.ToggleSyncOnAppLaunch -> toggleSyncOnAppLaunch(event.value)
       is SettingsEvent.ToggleShowFeedFavIcon -> toggleShowFeedFavIcon(event.value)
       is SettingsEvent.ToggleShowFeaturedSection -> toggleShowFeaturedSection(event.value)
       is SettingsEvent.ToggleShowPinnedSources -> toggleShowPinnedSources(event.value)
@@ -569,6 +574,10 @@ class SettingsViewModel(
 
   private fun toggleAutoSync(value: Boolean) {
     viewModelScope.launch { settingsRepository.toggleAutoSync(value) }
+  }
+
+  private fun toggleSyncOnAppLaunch(value: Boolean) {
+    viewModelScope.launch { settingsRepository.toggleSyncOnAppLaunch(value) }
   }
 
   private fun onAppThemeModeChanged(appThemeMode: AppThemeMode) {

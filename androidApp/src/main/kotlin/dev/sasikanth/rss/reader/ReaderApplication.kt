@@ -32,11 +32,18 @@ import dev.sasikanth.rss.reader.di.ApplicationComponent
 import dev.sasikanth.rss.reader.di.create
 import dev.sasikanth.rss.reader.media.AudioCacheProvider
 import dev.sasikanth.rss.reader.widget.GlanceWidgetUpdater
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 
 class ReaderApplication : Application(), Configuration.Provider {
 
   val appComponent by
     lazy(LazyThreadSafetyMode.NONE) { ApplicationComponent::class.create(context = this) }
+
+  private val applicationScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
 
   private val workManager by lazy(LazyThreadSafetyMode.NONE) { WorkManager.getInstance(this) }
 
@@ -108,6 +115,19 @@ class ReaderApplication : Application(), Configuration.Provider {
     appComponent.initializers.forEach { it.initialize() }
   }
 
+  /** Sends read and bookmark changes to the server when the app leaves the screen. */
+  fun pushChangesOnBackground() {
+    val settingsRepository = appComponent.settingsRepository
+    val syncCoordinator = appComponent.syncCoordinator
+    applicationScope.launch {
+      if (settingsRepository.enableAutoSyncImmediate()) {
+        // Posts marked as read while scrolling are saved when the list stops, at this same moment.
+        delay(PUSH_ON_BACKGROUND_DELAY_MS)
+        syncCoordinator.pushOnBackground()
+      }
+    }
+  }
+
   private fun enqueueCloudSyncWorker() {
     workManager.enqueueUniquePeriodicWork(
       CloudSyncWorker.TAG,
@@ -130,5 +150,9 @@ class ReaderApplication : Application(), Configuration.Provider {
       ExistingPeriodicWorkPolicy.KEEP,
       FeedsRefreshWorker.periodicRequest(),
     )
+  }
+
+  private companion object {
+    const val PUSH_ON_BACKGROUND_DELAY_MS = 500L
   }
 }

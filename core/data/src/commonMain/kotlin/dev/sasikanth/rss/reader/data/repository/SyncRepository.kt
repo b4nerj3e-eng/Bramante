@@ -80,12 +80,19 @@ class SyncRepository(
     }
   }
 
+  /**
+   * Marks the pushed [posts] as synced. A post changed again while it was being pushed is left
+   * pending, so the newer change goes out with the next push.
+   */
   suspend fun updatePostSyncedAt(posts: List<Post>) {
-    val postIds = posts.map { it.id }
     withContext(dispatchersProvider.databaseWrite) {
       transactionRunner.invoke {
-        postIds.chunked(SQLITE_BATCH_SIZE).forEach { chunk ->
-          postQueries.updatePostsSyncedAtToUpdatedAt(ids = chunk)
+        posts.forEach { post ->
+          postQueries.updatePostSyncedAtIfUnchanged(
+            syncedAt = post.updatedAt,
+            id = post.id,
+            sourceId = post.sourceId,
+          )
         }
       }
     }
