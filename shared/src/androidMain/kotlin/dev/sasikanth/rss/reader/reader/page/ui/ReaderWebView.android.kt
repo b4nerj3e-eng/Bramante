@@ -538,6 +538,7 @@ private fun createReaderWebView(context: Context): WebView {
         onHold = { x, y, engage -> runMediaAction("fast", x, y) { if (it) engage() } },
         onRelease = { evaluateJavascript(FAST_FORWARD_END_SCRIPT, null) },
       )
+    chromeClient.onFullscreenTouch = holdToFastForward::onTouchEvent
 
     // Long press on an image or a paused video opens the same menu as in the RSS view (save,
     // share, copy link). Images are found by the WebView itself; videos are looked up in the page.
