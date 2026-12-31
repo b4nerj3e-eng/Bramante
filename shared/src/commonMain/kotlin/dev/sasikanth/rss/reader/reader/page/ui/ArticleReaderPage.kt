@@ -22,6 +22,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.rememberLazyListState
@@ -30,9 +31,11 @@ import androidx.compose.foundation.text.selection.DisableSelection
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
@@ -52,21 +55,32 @@ import com.mikepenz.markdown.model.State
 import dev.sasikanth.rss.reader.components.TranslucentButton
 import dev.sasikanth.rss.reader.core.model.local.ResolvedPost
 import dev.sasikanth.rss.reader.core.model.local.ThemeVariant
+import dev.sasikanth.rss.reader.markdown.LocalMarkdownAnnotatorSettings
+import dev.sasikanth.rss.reader.markdown.LocalMarkdownFind
+import dev.sasikanth.rss.reader.markdown.MarkdownFindHighlight
+import dev.sasikanth.rss.reader.markdown.MarkdownFindMatch
+import dev.sasikanth.rss.reader.markdown.MarkdownFindScroll
+import dev.sasikanth.rss.reader.markdown.findInMarkdown
 import dev.sasikanth.rss.reader.reader.ReaderScreenArgs
 import dev.sasikanth.rss.reader.reader.page.ReaderProcessingProgress
 import dev.sasikanth.rss.reader.reader.page.SavedReadingPosition
 import dev.sasikanth.rss.reader.reader.ui.ImageClickEvent
+import dev.sasikanth.rss.reader.reader.ui.LocalReaderFind
 import dev.sasikanth.rss.reader.reader.ui.READER_BACKDROP_SCROLL_FADE_DISTANCE
+import dev.sasikanth.rss.reader.reader.ui.READER_FIND_DEBOUNCE_MILLIS
 import dev.sasikanth.rss.reader.reader.ui.resolveReaderBackdropScrollVisibility
 import dev.sasikanth.rss.reader.resources.icons.OpenBrowser
 import dev.sasikanth.rss.reader.resources.icons.TwineIcons
 import dev.sasikanth.rss.reader.ui.AppTheme
 import dev.sasikanth.rss.reader.ui.PostSharedElementScope
 import dev.sasikanth.rss.reader.ui.rememberReaderBodyTransitionModifier
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.FlowPreview
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.debounce
 import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.filterNotNull
+import kotlinx.coroutines.withContext
 import org.jetbrains.compose.resources.stringResource
 import twine.shared.generated.resources.Res
 import twine.shared.generated.resources.noReaderContent
@@ -173,81 +187,148 @@ internal fun ArticleReaderPage(
   val bodyTransitionModifier =
     rememberReaderBodyTransitionModifier(enabled = sharedElementScope != null)
 
-  LazyColumn(
-    modifier =
-      modifier
-        .fillMaxSize()
-        .then(doubleTapModifier)
-        .readerContentWidthAndScrims(
-          listState = listState,
-          topPadding = topPadding,
-          onContentWidthChanged = onContentWidthChanged,
-          backdropVisibilityProvider = backdropVisibilityProvider,
-        ),
-    state = listState,
-    overscrollEffect = null,
-    contentPadding = lazyColumnContentPadding,
-  ) {
-    item(key = "reader-header", contentType = "reader-header") {
-      PostHeader(
-        modifier = Modifier.padding(bottom = 36.dp),
-        readerPost = readerPost,
-        showFullArticle = showFullArticle,
-        page = page,
-        pagerState = pagerState,
-        darkTheme = isDarkTheme,
-        themeVariant = themeVariant,
-        fromScreen = fromScreen,
-        onBookmarkClick = onBookmarkClick,
-        onCommentsClick = onCommentsClick,
-        onMarkAsUnread = onMarkAsUnread,
-        onImageClick = onImageClick,
-        authors = authors,
-        sharedElementScope = sharedElementScope,
-        onTitleClick = onTitleClick,
-      )
+  val find = LocalReaderFind.current?.takeIf { it.isActive && pagerState.settledPage == page }
+  val findQuery = find?.query.orEmpty()
+  val annotatorSettings = LocalMarkdownAnnotatorSettings.current
+  val firstBlockIndex = if (contentParsingProgress == ReaderProcessingProgress.Loading) 2 else 1
+  val currentFirstBlockIndex by rememberUpdatedState(firstBlockIndex)
+  var findResults by remember(readerPost.id) { mutableStateOf<ArticleFindResults?>(null) }
+  var findStep by remember { mutableIntStateOf(0) }
+  val findScroll = remember { MarkdownFindScroll() }
+  LaunchedEffect(find, findQuery, markdownContentState, annotatorSettings) {
+    if (find == null || annotatorSettings == null || findQuery.isBlank()) {
+      findResults = null
+      find?.onResults(matchCount = 0, currentMatch = -1)
+      return@LaunchedEffect
     }
-
-    if (contentParsingProgress == ReaderProcessingProgress.Loading) {
-      item(key = "progress-indicator", contentType = "progress-indicator") {
-        ReaderProgressIndicator(modifier = bodyTransitionModifier)
+    delay(READER_FIND_DEBOUNCE_MILLIS)
+    val matches =
+      if (markdownContentState is State.Success) {
+        withContext(Dispatchers.Default) {
+          findInMarkdown(
+            content = markdownContentState.content,
+            blocks = markdownContentState.node.children,
+            query = findQuery,
+            annotatorSettings = annotatorSettings,
+          )
+        }
+      } else {
+        emptyList()
+      }
+    // Start from what is on screen, not from the top of the article.
+    val firstVisibleBlock = listState.firstVisibleItemIndex - currentFirstBlockIndex
+    val nearest = matches.indexOfFirst { it.blockIndex >= firstVisibleBlock }
+    findResults = ArticleFindResults(query = findQuery, matches = matches)
+    find.onResults(
+      matchCount = matches.size,
+      currentMatch = if (matches.isEmpty()) -1 else nearest.coerceAtLeast(0),
+    )
+    findStep++
+  }
+  LaunchedEffect(find) {
+    find?.steps?.collect { forward ->
+      val count = find.matchCount
+      if (count > 0) {
+        val next = (find.currentMatch + (if (forward) 1 else -1)).mod(count)
+        find.onResults(matchCount = count, currentMatch = next)
+        findStep++
       }
     }
+  }
+  val currentFindMatch = find?.let { findResults?.matches?.getOrNull(it.currentMatch) }
+  LaunchedEffect(currentFindMatch, findStep) {
+    if (currentFindMatch == null) return@LaunchedEffect
+    // Bring the block into the list; the text itself then scrolls to the exact line.
+    val itemIndex = currentFirstBlockIndex + currentFindMatch.blockIndex
+    if (listState.layoutInfo.visibleItemsInfo.none { it.index == itemIndex }) {
+      listState.scrollToItem(itemIndex)
+    }
+  }
+  val findHighlight =
+    if (find == null) {
+      null
+    } else {
+      findResults?.let { MarkdownFindHighlight(it.query, currentFindMatch, findStep, findScroll) }
+    }
 
-    when (markdownContentState) {
-      is State.Success -> {
-        readerMarkdownItems(
-          postId = readerPost.id,
-          markdownContentState = markdownContentState,
-          markdownComponents = markdownComponents,
-          itemModifier = bodyTransitionModifier,
+  CompositionLocalProvider(LocalMarkdownFind provides findHighlight) {
+    LazyColumn(
+      modifier =
+        modifier
+          .fillMaxSize()
+          .then(if (find != null) Modifier.imePadding() else Modifier)
+          .then(doubleTapModifier)
+          .readerContentWidthAndScrims(
+            listState = listState,
+            topPadding = topPadding,
+            onContentWidthChanged = onContentWidthChanged,
+            backdropVisibilityProvider = backdropVisibilityProvider,
+          ),
+      state = listState,
+      overscrollEffect = null,
+      contentPadding = lazyColumnContentPadding,
+    ) {
+      item(key = "reader-header", contentType = "reader-header") {
+        PostHeader(
+          modifier = Modifier.padding(bottom = 36.dp),
+          readerPost = readerPost,
+          showFullArticle = showFullArticle,
+          page = page,
+          pagerState = pagerState,
+          darkTheme = isDarkTheme,
+          themeVariant = themeVariant,
+          fromScreen = fromScreen,
+          onBookmarkClick = onBookmarkClick,
+          onCommentsClick = onCommentsClick,
+          onMarkAsUnread = onMarkAsUnread,
+          onImageClick = onImageClick,
+          authors = authors,
+          sharedElementScope = sharedElementScope,
+          onTitleClick = onTitleClick,
         )
       }
-      else -> {
-        if (contentParsingProgress == ReaderProcessingProgress.Idle) {
-          item(key = "no-reader-content", contentType = "no-reader-content") {
-            DisableSelection {
-              Column(
-                modifier =
-                  Modifier.fillMaxWidth()
-                    .padding(horizontal = 24.dp, vertical = 24.dp)
-                    .then(bodyTransitionModifier),
-                horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.spacedBy(16.dp),
-              ) {
-                Text(
-                  text = stringResource(Res.string.noReaderContent),
-                  style = MaterialTheme.typography.bodyMedium,
-                  color = AppTheme.colorScheme.onSurfaceVariant,
-                  textAlign = TextAlign.Center,
-                )
 
-                if (readerPost.link.isNotBlank()) {
-                  TranslucentButton(
-                    text = stringResource(Res.string.openWebsite),
-                    leadingIcon = TwineIcons.OpenBrowser,
-                    onClick = onOpenWebsite,
+      if (contentParsingProgress == ReaderProcessingProgress.Loading) {
+        item(key = "progress-indicator", contentType = "progress-indicator") {
+          ReaderProgressIndicator(modifier = bodyTransitionModifier)
+        }
+      }
+
+      when (markdownContentState) {
+        is State.Success -> {
+          readerMarkdownItems(
+            postId = readerPost.id,
+            markdownContentState = markdownContentState,
+            markdownComponents = markdownComponents,
+            itemModifier = bodyTransitionModifier,
+          )
+        }
+        else -> {
+          if (contentParsingProgress == ReaderProcessingProgress.Idle) {
+            item(key = "no-reader-content", contentType = "no-reader-content") {
+              DisableSelection {
+                Column(
+                  modifier =
+                    Modifier.fillMaxWidth()
+                      .padding(horizontal = 24.dp, vertical = 24.dp)
+                      .then(bodyTransitionModifier),
+                  horizontalAlignment = Alignment.CenterHorizontally,
+                  verticalArrangement = Arrangement.spacedBy(16.dp),
+                ) {
+                  Text(
+                    text = stringResource(Res.string.noReaderContent),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = AppTheme.colorScheme.onSurfaceVariant,
+                    textAlign = TextAlign.Center,
                   )
+
+                  if (readerPost.link.isNotBlank()) {
+                    TranslucentButton(
+                      text = stringResource(Res.string.openWebsite),
+                      leadingIcon = TwineIcons.OpenBrowser,
+                      onClick = onOpenWebsite,
+                    )
+                  }
                 }
               }
             }
@@ -257,5 +338,7 @@ internal fun ArticleReaderPage(
     }
   }
 }
+
+private class ArticleFindResults(val query: String, val matches: List<MarkdownFindMatch>)
 
 private const val READING_POSITION_SAVE_DEBOUNCE_MS = 600L

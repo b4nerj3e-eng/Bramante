@@ -709,6 +709,12 @@ class RssRepository(
     return feedRepository.feedsWithHealthMetrics()
   }
 
+  suspend fun feedProbes(): List<FeedProbeResult> = feedRepository.feedProbes()
+
+  suspend fun saveFeedProbes(probes: List<FeedProbeResult>) {
+    feedRepository.saveFeedProbes(probes)
+  }
+
   fun issueFeedsCount(): Flow<Long> {
     return feedRepository.issueFeedsCount()
   }

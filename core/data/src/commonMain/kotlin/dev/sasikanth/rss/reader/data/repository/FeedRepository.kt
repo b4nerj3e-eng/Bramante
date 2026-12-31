@@ -80,9 +80,17 @@ class FeedRepository(
         syncError,
         isPaused,
         refreshInterval,
-        lastPostDate,
+        storedLastPostDate,
         totalPostsCount,
-        recentPostsCount ->
+        recentPostsCount,
+        probedLatestPostAt ->
+        // Read posts are deleted after a while, so the feed itself may know of a newer one.
+        val lastPostDate =
+          listOfNotNull(
+              storedLastPostDate,
+              probedLatestPostAt?.let { Instant.fromEpochMilliseconds(it) },
+            )
+            .maxOrNull()
         val errorType = FeedFetchErrorType.fromCode(lastFetchErrorType)
         val status =
           FeedHealthClassifier.classify(
@@ -137,6 +145,34 @@ class FeedRepository(
             .thenBy { it.name.lowercase() }
         )
       }
+  }
+
+  suspend fun feedProbes(): List<FeedProbeResult> {
+    return withContext(dispatchersProvider.databaseRead) {
+      feedQueries
+        .feedProbes { feedId, latestPostAt, failures ->
+          FeedProbeResult(
+            feedId = feedId,
+            latestPostAt = latestPostAt?.let { Instant.fromEpochMilliseconds(it) },
+            failures = failures,
+          )
+        }
+        .executeAsList()
+    }
+  }
+
+  suspend fun saveFeedProbes(probes: List<FeedProbeResult>) {
+    withContext(dispatchersProvider.databaseWrite) {
+      transactionRunner.invoke {
+        probes.forEach { probe ->
+          feedQueries.upsertFeedProbe(
+            feedId = probe.feedId,
+            latestPostAt = probe.latestPostAt?.toEpochMilliseconds(),
+            failures = probe.failures,
+          )
+        }
+      }
+    }
   }
 
   fun issueFeedsCount(): Flow<Long> {
@@ -583,6 +619,8 @@ class FeedRepository(
     withContext(dispatchersProvider.databaseWrite) { feedQueries.resetFeedsRefreshMetadata() }
   }
 }
+
+data class FeedProbeResult(val feedId: String, val latestPostAt: Instant?, val failures: Long)
 
 data class FeedSyncMetadataUpdate(
   val feedId: String,

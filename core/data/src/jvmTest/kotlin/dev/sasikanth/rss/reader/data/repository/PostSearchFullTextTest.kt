@@ -1228,7 +1228,7 @@ class PostSearchFullTextTest {
   }
 
   @Test
-  fun migration77To78PreservesFtsRowsAndUsesIndexedRowIdUpdates() = runTest {
+  fun migration78To79PreservesFtsRowsAndUsesIndexedRowIdUpdates() = runTest {
     val migDriver = JdbcSqliteDriver(JdbcSqliteDriver.IN_MEMORY)
     val nowMs = 1_700_000_000_000L
 
@@ -1393,7 +1393,8 @@ class PostSearchFullTextTest {
       0,
     )
 
-    ReaderDatabase.Schema.migrate(migDriver, 77, ReaderDatabase.Schema.version)
+    // Bramante numbers this migration one higher than Twine.
+    ReaderDatabase.Schema.migrate(migDriver, 78, ReaderDatabase.Schema.version)
 
     val migratedDb = createDatabase(migDriver)
     val tx = TransactionRunner(migratedDb)

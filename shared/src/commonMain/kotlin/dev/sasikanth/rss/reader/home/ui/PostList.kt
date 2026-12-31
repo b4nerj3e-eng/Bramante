@@ -19,11 +19,14 @@ package dev.sasikanth.rss.reader.home.ui
 import androidx.compose.animation.core.VisibilityThreshold
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.calculateEndPadding
 import androidx.compose.foundation.layout.calculateStartPadding
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.systemBars
 import androidx.compose.foundation.lazy.LazyColumn
@@ -247,7 +250,11 @@ internal fun PostsList(
       key = { index -> posts.peek(index)?.let(PostListKey::encode) ?: index },
       contentType = { postItemContentType(homeViewMode) },
     ) { index ->
-      val post = posts[index] ?: return@items
+      val post = posts[index]
+      if (post == null) {
+        PostPlaceholder(homeViewMode)
+        return@items
+      }
       val highlighted = post.id == activeReaderPostId || index == selectedPostIndex
       val itemModifier = if (itemAnimationsEnabled) animatePostItem() else Modifier
       val markAboveCallback =
@@ -378,6 +385,23 @@ internal fun PostsList(
       }
     }
   }
+}
+
+/**
+ * Holds the place of a post that hasn't been loaded yet. It must take up space: with an empty item,
+ * the list went through hundreds of them to fill the screen, each one asked to load the posts
+ * around it, and the list jumped to other parts instead of staying where it was.
+ */
+@Composable
+internal fun PostPlaceholder(homeViewMode: HomeViewMode) {
+  val height =
+    when (homeViewMode) {
+      HomeViewMode.Expanded -> 360.dp
+      HomeViewMode.Default -> 220.dp
+      HomeViewMode.Simple -> 120.dp
+      HomeViewMode.Compact -> 56.dp
+    }
+  Spacer(Modifier.fillMaxWidth().height(height))
 }
 
 /**

@@ -78,7 +78,9 @@ import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.SavedStateHandle
+import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.lifecycle.viewmodel.navigation3.rememberViewModelStoreNavEntryDecorator
@@ -106,6 +108,7 @@ import dev.sasikanth.rss.reader.debug.ui.DebugPerformanceOverlay
 import dev.sasikanth.rss.reader.discovery.DiscoveryViewModel
 import dev.sasikanth.rss.reader.feed.FeedViewModel
 import dev.sasikanth.rss.reader.feedhealth.FeedHealthViewModel
+import dev.sasikanth.rss.reader.feedhealth.ui.FeedAlertDialog
 import dev.sasikanth.rss.reader.feeds.FeedsEvent
 import dev.sasikanth.rss.reader.feeds.FeedsViewModel
 import dev.sasikanth.rss.reader.freshrss.FreshRssLoginViewModel
@@ -161,6 +164,7 @@ import dev.sasikanth.rss.reader.ui.rememberAppAmbientBackdropController
 import dev.sasikanth.rss.reader.ui.rememberContentWashDimState
 import dev.sasikanth.rss.reader.ui.rememberDynamicColorState
 import dev.sasikanth.rss.reader.ui.systemDynamicColorScheme
+import dev.sasikanth.rss.reader.update.AppUpdateHost
 import dev.sasikanth.rss.reader.utils.ExternalUriHandler
 import dev.sasikanth.rss.reader.utils.InAppRating
 import dev.sasikanth.rss.reader.utils.LocalAmoledSetting
@@ -270,6 +274,8 @@ fun App(
   val coroutineScope = rememberCoroutineScope()
   val windowInfo = heldDuringFullscreenVideo(splitFriendlyWindowInfo(currentWindowAdaptiveInfoV2()))
   val snackbarHostState = remember { SnackbarHostState() }
+
+  LifecycleEventEffect(Lifecycle.Event.ON_START) { appViewModel.onAppStarted() }
 
   // Desktop installs a dispatcher at the window so shortcuts survive whatever holds focus.
   // Other platforms have no such hook, so the root gets one that key events bubble up into.
@@ -1361,6 +1367,21 @@ fun App(
       }
 
       VpnAssistHost()
+
+      AppUpdateHost(appViewModel.appUpdateChecker)
+
+      val appUpdatePrompt by appViewModel.appUpdateChecker.prompt.collectAsStateWithLifecycle()
+      val feedAlert by appViewModel.feedAlert.collectAsStateWithLifecycle()
+      if (feedAlert.isNotEmpty() && appUpdatePrompt == null) {
+        FeedAlertDialog(
+          feeds = feedAlert,
+          onOpenFeedHealth = {
+            appViewModel.onFeedAlertSeen()
+            navigator.navigate(Screen.FeedHealth)
+          },
+          onDismiss = appViewModel::onFeedAlertSeen,
+        )
+      }
     }
   }
 }

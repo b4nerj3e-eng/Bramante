@@ -17,7 +17,6 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.text.BasicText
 import androidx.compose.foundation.text.InlineTextContent
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
@@ -240,15 +239,17 @@ fun SafeMarkdownText(
   sourceContent: String? = null,
   extendedSpans: ExtendedSpans? = null,
 ) {
+  val highlighted = content.withFindHighlights(node.startOffset)
   val imageNodes = remember(node) { collectImageNodes(node) }
   val inlineContent = LocalMarkdownInlineContent.current.inlineContent
 
   if (imageNodes.isEmpty()) {
-    val hasLinks = remember(content) { content.getLinkAnnotations(0, content.length).isNotEmpty() }
+    val hasLinks =
+      remember(highlighted) { highlighted.getLinkAnnotations(0, highlighted.length).isNotEmpty() }
     if (hasLinks) {
       Box(modifier = modifier.semantics { isTraversalGroup = true }) {
         SafeMarkdownTextSegment(
-          segment = content,
+          segment = highlighted,
           modifier = Modifier,
           style = style,
           inlineContent = inlineContent,
@@ -259,7 +260,7 @@ fun SafeMarkdownText(
       }
     } else {
       SafeMarkdownTextSegment(
-        segment = content,
+        segment = highlighted,
         modifier = modifier,
         style = style,
         inlineContent = inlineContent,
@@ -272,7 +273,7 @@ fun SafeMarkdownText(
   }
 
   SafeMarkdownTextWithInlineImages(
-    content = content,
+    content = highlighted,
     node = node,
     imageNodes = imageNodes,
     userInlineContent = inlineContent,
@@ -501,7 +502,7 @@ private fun SafeMarkdownTextSegment(
             } else {
               Modifier
             }
-          BasicText(
+          FindAwareBasicText(
             text = chunk,
             modifier = animations.animateTextSize(chunkModifier),
             style = style,
@@ -513,7 +514,7 @@ private fun SafeMarkdownTextSegment(
     }
   }
 
-  BasicText(
+  FindAwareBasicText(
     text = extended,
     modifier = animations.animateTextSize(finalModifier),
     style = style,
@@ -543,6 +544,7 @@ internal fun SafeMarkdownHighlightedCodeFence(
         style = codeStyle,
         isDarkTheme = isDarkTheme,
         showHeader = showHeader,
+        nodeOffset = node.startOffset,
       )
     }
   }
@@ -563,6 +565,7 @@ internal fun SafeMarkdownHighlightedCodeBlock(
       style = codeStyle,
       isDarkTheme = isDarkTheme,
       showHeader = showHeader,
+      nodeOffset = node.startOffset,
     )
   }
 }
@@ -574,6 +577,7 @@ private fun SafeMarkdownHighlightedCode(
   style: TextStyle,
   isDarkTheme: Boolean,
   showHeader: Boolean,
+  nodeOffset: Int,
 ) {
   val backgroundCodeColor = LocalMarkdownColors.current.codeBackground
   val codeBackgroundCornerSize = LocalMarkdownDimens.current.codeBackgroundCornerSize
@@ -616,7 +620,8 @@ private fun SafeMarkdownHighlightedCode(
       produced
     }
 
-  val codeChunks = remember(codeHighlights) { chunkCodeAnnotatedString(codeHighlights) }
+  val highlightedCode = codeHighlights.withFindHighlights(nodeOffset)
+  val codeChunks = remember(highlightedCode) { chunkCodeAnnotatedString(highlightedCode) }
   val codeShape =
     remember(codeBackgroundCornerSize) { SmoothRoundedCornerShape(codeBackgroundCornerSize) }
   MarkdownCodeBackground(
@@ -628,7 +633,7 @@ private fun SafeMarkdownHighlightedCode(
     code = code,
   ) {
     if (codeChunks.size == 1) {
-      BasicText(
+      FindAwareBasicText(
         text = codeChunks[0],
         style = style,
         color = colorProducer,
@@ -639,7 +644,7 @@ private fun SafeMarkdownHighlightedCode(
         modifier = Modifier.horizontalScroll(rememberScrollState()).padding(codeBlockPadding)
       ) {
         codeChunks.forEach { chunk ->
-          BasicText(text = chunk, style = style, color = colorProducer)
+          FindAwareBasicText(text = chunk, style = style, color = colorProducer)
         }
       }
     }

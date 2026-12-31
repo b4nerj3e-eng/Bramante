@@ -43,6 +43,7 @@ data class HomeState(
   val feedPosts: Flow<PagingData<ResolvedPost>>?,
   val featuredPosts: StateFlow<ImmutableList<FeaturedPostItem>>,
   val syncState: SyncState,
+  val syncError: Exception? = null,
   val feedsSheetState: SheetValue,
   val activeSource: Source?,
   val hasFeeds: Boolean?,

@@ -38,6 +38,21 @@ CREATE INDEX feed_pinned_name ON feed(pinnedAt DESC, name);
 CREATE INDEX feed_isDeleted_hideFromAllFeeds_index ON feed(isDeleted, hideFromAllFeeds);
 CREATE INDEX feed_remoteId_index ON feed(remoteId) WHERE remoteId IS NOT NULL;
 
+-- What this device found when it checked a quiet feed by itself, for servers that don't report
+-- feed errors.
+CREATE TABLE feedProbe(
+  feedId TEXT NOT NULL PRIMARY KEY,
+  latestPostAt INTEGER,
+  failures INTEGER NOT NULL DEFAULT 0
+);
+
+feedProbes:
+SELECT * FROM feedProbe;
+
+upsertFeedProbe:
+INSERT OR REPLACE INTO feedProbe(feedId, latestPostAt, failures)
+VALUES (:feedId, :latestPostAt, :failures);
+
 upsert:
 INSERT INTO feed(id, name, icon, description, homepageLink, createdAt, link, alwaysFetchSourceArticle, showFeedFavIcon, lastUpdatedAt, enableNotifications, coverArtUrl, lastFetchAttemptAt, lastSuccessfulFetchAt)
 VALUES (:id, :name, :icon, :description, :homepageLink, :createdAt, :link, :alwaysFetchSourceArticle, :showFeedFavIcon, :lastUpdatedAt, :enableNotifications, :coverArtUrl, :lastFetchAttemptAt, :lastSuccessfulFetchAt)
@@ -332,9 +347,11 @@ SELECT
     CASE
       WHEN p.postDate >= :recentPostsAfter AND p.postDate <= :recentPostsUpperBound THEN 1
     END
-  ) AS recentPostsCount
+  ) AS recentPostsCount,
+  fp.latestPostAt AS probedLatestPostAt
 FROM feed f
 LEFT JOIN post p ON f.id = p.sourceId
+LEFT JOIN feedProbe fp ON fp.feedId = f.id
 WHERE f.isDeleted = 0
 GROUP BY f.id
 ORDER BY f.name COLLATE NOCASE ASC;

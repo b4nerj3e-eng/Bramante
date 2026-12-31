@@ -40,6 +40,8 @@ sealed interface SettingsEvent {
 
   data class ToggleAutoSync(val value: Boolean) : SettingsEvent
 
+  data class ToggleSyncOnAppLaunch(val value: Boolean) : SettingsEvent
+
   data class ToggleShowFeedFavIcon(val value: Boolean) : SettingsEvent
 
   data class ToggleShowFeaturedSection(val value: Boolean) : SettingsEvent
@@ -102,6 +104,14 @@ sealed interface SettingsEvent {
   data class UpdateVpnTunnel(val value: String) : SettingsEvent
 
   data class UpdateVpnDisconnectHours(val value: Int) : SettingsEvent
+
+  data class ToggleCheckUpdates(val value: Boolean) : SettingsEvent
+
+  data object CheckUpdatesNow : SettingsEvent
+
+  data class ToggleAutoBackup(val value: Boolean) : SettingsEvent
+
+  data class ToggleFeedWatch(val value: Boolean) : SettingsEvent
 
   data object RefreshImageCacheSize : SettingsEvent
 
