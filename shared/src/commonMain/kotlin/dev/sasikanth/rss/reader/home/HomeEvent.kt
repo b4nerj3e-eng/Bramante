@@ -64,6 +64,8 @@ sealed interface HomeEvent {
 
   data class UpdateVisibleItemIndex(val index: Int, val postId: String? = null) : HomeEvent
 
+  data class SyncErrorShown(val error: Exception) : HomeEvent
+
   data object OnScreenStarted : HomeEvent
 
   data class OnScreenStopped(

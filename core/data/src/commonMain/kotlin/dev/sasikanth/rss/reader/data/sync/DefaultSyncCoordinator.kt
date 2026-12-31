@@ -140,15 +140,21 @@ class DefaultSyncCoordinator(
   }
 
   override fun triggerFeedPush() {
-    scope.launch {
-      val keepsFeedsOnServer =
-        freshRssSyncProvider.isSignedInImmediate() ||
-          bazQuxSyncProvider.isSignedInImmediate() ||
-          minifluxSyncProvider.isSignedInImmediate()
+    scope.launch { pushToServer() }
+  }
 
-      if (keepsFeedsOnServer) {
-        push()
-      }
-    }
+  override suspend fun pushOnBackground(): Boolean = pushToServer()
+
+  override fun triggerPushOnBackground() {
+    scope.launch { pushOnBackground() }
+  }
+
+  private suspend fun pushToServer(): Boolean {
+    val keepsFeedsOnServer =
+      freshRssSyncProvider.isSignedInImmediate() ||
+        bazQuxSyncProvider.isSignedInImmediate() ||
+        minifluxSyncProvider.isSignedInImmediate()
+
+    return keepsFeedsOnServer && push()
   }
 }

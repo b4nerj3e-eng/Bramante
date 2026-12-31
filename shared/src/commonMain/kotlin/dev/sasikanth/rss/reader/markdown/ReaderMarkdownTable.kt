@@ -27,7 +27,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.requiredWidth
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.text.BasicText
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.derivedStateOf
@@ -53,7 +52,6 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.Hyphens
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.times
@@ -233,7 +231,7 @@ private fun SafeMarkdownTableCellText(
   style: TextStyle,
   annotatorSettings: AnnotatorSettings,
 ) {
-  val text =
+  val plainText =
     remember(content, cell, style, annotatorSettings) {
       buildAnnotatedString {
         pushStyle(style.toSpanStyle())
@@ -245,6 +243,7 @@ private fun SafeMarkdownTableCellText(
         pop()
       }
     }
+  val text = plainText.withFindHighlights(cell.startOffset)
   val textColorProducer = LocalMarkdownTextColorProducer.current
   val fallbackColor = LocalMarkdownColors.current.text
   val colorProducer =
@@ -261,11 +260,9 @@ private fun SafeMarkdownTableCellText(
   val imageNodes = remember(cell) { collectImageNodes(cell) }
 
   if (imageNodes.isEmpty()) {
-    BasicText(
+    FindAwareBasicText(
       text = text,
       style = style,
-      maxLines = Int.MAX_VALUE,
-      overflow = TextOverflow.Clip,
       inlineContent = userInlineContent,
       color = colorProducer,
     )
@@ -299,7 +296,7 @@ private fun SafeMarkdownTableCellText(
       }
     }
 
-  BasicText(
+  FindAwareBasicText(
     text = text,
     modifier =
       Modifier.onPlaced { coords ->
@@ -314,8 +311,6 @@ private fun SafeMarkdownTableCellText(
         }
       },
     style = style,
-    maxLines = Int.MAX_VALUE,
-    overflow = TextOverflow.Clip,
     inlineContent = resolvedInlineContent,
     color = colorProducer,
   )

@@ -77,6 +77,7 @@ import dev.sasikanth.rss.reader.ui.FloatingEnterEffectSpec
 import dev.sasikanth.rss.reader.ui.FloatingExitEffectSpec
 import dev.sasikanth.rss.reader.ui.edgeToEdgeBottomFade
 import dev.sasikanth.rss.reader.ui.floatingSpatialSpring
+import dev.sasikanth.rss.reader.utils.formatRelativeTime
 import dev.sasikanth.rss.reader.utils.restrictContentWidth
 import kotlin.time.Duration.Companion.seconds
 import kotlinx.coroutines.delay
@@ -89,6 +90,9 @@ import twine.shared.generated.resources.buttonCancel
 import twine.shared.generated.resources.buttonSave
 import twine.shared.generated.resources.settingsAlwaysFetchSourceArticleSubtitle
 import twine.shared.generated.resources.settingsAlwaysFetchSourceArticleTitle
+import twine.shared.generated.resources.settingsAutoBackupSubtitle
+import twine.shared.generated.resources.settingsAutoBackupSubtitleLast
+import twine.shared.generated.resources.settingsAutoBackupTitle
 import twine.shared.generated.resources.settingsBackupExportSubtitle
 import twine.shared.generated.resources.settingsBackupExportTitle
 import twine.shared.generated.resources.settingsBackupExported
@@ -103,6 +107,8 @@ import twine.shared.generated.resources.settingsConfirmMarkAllAsReadTitle
 import twine.shared.generated.resources.settingsDoubleTapWebViewSubtitle
 import twine.shared.generated.resources.settingsDoubleTapWebViewTitle
 import twine.shared.generated.resources.settingsFeaturesAndBehaviors
+import twine.shared.generated.resources.settingsFeedWatchSubtitle
+import twine.shared.generated.resources.settingsFeedWatchTitle
 import twine.shared.generated.resources.settingsFreeFeedLimitReached
 import twine.shared.generated.resources.settingsFullWidthImagesSubtitle
 import twine.shared.generated.resources.settingsFullWidthImagesTitle
@@ -473,7 +479,37 @@ private fun SettingsBehaviorContent(
           )
         }
 
+        if (state.appInfo.platform == AppPlatform.Android) {
+          item {
+            val lastBackupAt = state.lastAutoBackupAt
+            SettingsSwitchItem(
+              title = stringResource(Res.string.settingsAutoBackupTitle),
+              subtitle =
+                if (lastBackupAt == null) {
+                  stringResource(Res.string.settingsAutoBackupSubtitle)
+                } else {
+                  stringResource(
+                    Res.string.settingsAutoBackupSubtitleLast,
+                    stringResource(Res.string.settingsAutoBackupSubtitle),
+                    lastBackupAt.formatRelativeTime(),
+                  )
+                },
+              checked = state.autoBackup,
+              onValueChanged = { dispatch(SettingsEvent.ToggleAutoBackup(it)) },
+            )
+          }
+        }
+
         item { SubHeader(text = stringResource(Res.string.settingsHeaderBehaviour)) }
+
+        item {
+          SettingsSwitchItem(
+            title = stringResource(Res.string.settingsFeedWatchTitle),
+            subtitle = stringResource(Res.string.settingsFeedWatchSubtitle),
+            checked = state.feedWatch,
+            onValueChanged = { dispatch(SettingsEvent.ToggleFeedWatch(it)) },
+          )
+        }
 
         item {
           DefaultSourceSettingItem(
