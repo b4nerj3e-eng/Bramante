@@ -45,6 +45,10 @@ class ReaderApplication : Application(), Configuration.Provider {
 
   private val applicationScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
 
+  private val settingsAutoBackup by lazy {
+    SettingsAutoBackup(context = this, settingsBackupManager = appComponent.settingsBackupManager)
+  }
+
   private val workManager by lazy(LazyThreadSafetyMode.NONE) { WorkManager.getInstance(this) }
 
   override val workManagerConfiguration: Configuration
@@ -126,6 +130,10 @@ class ReaderApplication : Application(), Configuration.Provider {
         syncCoordinator.pushOnBackground()
       }
     }
+  }
+
+  fun backUpSettingsOnBackground() {
+    applicationScope.launch { settingsAutoBackup.run() }
   }
 
   private fun enqueueCloudSyncWorker() {

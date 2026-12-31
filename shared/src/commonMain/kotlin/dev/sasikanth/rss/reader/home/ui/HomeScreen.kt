@@ -973,12 +973,40 @@ private fun HomeContent(
               }
               else -> {
                 val adjustedIndex = (activePostIndex - numberOfFeaturedPosts + 1).coerceAtLeast(0)
+                val scrollToActivePost: suspend () -> Unit = {
+                  runProgrammaticScroll {
+                    postsListState.scrollToItem(
+                      adjustedIndex,
+                      scrollOffset = -(savedScrollOffset ?: topOffset),
+                    )
+                  }
+                }
 
-                runProgrammaticScroll {
-                  postsListState.scrollToItem(
-                    adjustedIndex,
-                    scrollOffset = -(savedScrollOffset ?: topOffset),
-                  )
+                val isLoaded = {
+                  val loadedPosts = latestPosts?.itemSnapshotList
+                  loadedPosts != null &&
+                    (adjustedIndex - 2..adjustedIndex - 1).all { index ->
+                      index !in loadedPosts.indices || loadedPosts[index] != null
+                    }
+                }
+                val wasLoaded = isLoaded()
+                scrollToActivePost()
+
+                if (!wasLoaded) {
+                  // The placeholders above the post don't measure the same as the posts that
+                  // replace them, so place it again, unless the user has scrolled meanwhile.
+                  val index = postsListState.firstVisibleItemIndex
+                  val offset = postsListState.firstVisibleItemScrollOffset
+                  val loaded = withTimeoutOrNull(3_000) { snapshotFlow(isLoaded).first { it } }
+                  withFrameNanos {}
+                  if (
+                    loaded != null &&
+                      !postsListState.isScrollInProgress &&
+                      postsListState.firstVisibleItemIndex == index &&
+                      postsListState.firstVisibleItemScrollOffset == offset
+                  ) {
+                    scrollToActivePost()
+                  }
                 }
               }
             }

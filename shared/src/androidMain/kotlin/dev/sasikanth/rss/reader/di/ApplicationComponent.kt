@@ -26,6 +26,7 @@ import dev.sasikanth.rss.reader.app.isFoss
 import dev.sasikanth.rss.reader.app.isGoogleDriveSupported
 import dev.sasikanth.rss.reader.billing.BillingHandler
 import dev.sasikanth.rss.reader.core.base.widget.di.WidgetPlatformComponent
+import dev.sasikanth.rss.reader.data.backup.SettingsBackupManager
 import dev.sasikanth.rss.reader.data.repository.RssRepository
 import dev.sasikanth.rss.reader.data.repository.SettingsRepository
 import dev.sasikanth.rss.reader.data.repository.WidgetDataRepository
@@ -59,6 +60,8 @@ abstract class ApplicationComponent(@get:Provides val context: Context) :
   abstract val audioCache: AndroidAudioCache
 
   abstract val offlineImageDownloader: OfflineImageDownloader
+
+  abstract val settingsBackupManager: SettingsBackupManager
 
   @Provides
   @AppScope

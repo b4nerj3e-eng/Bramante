@@ -27,6 +27,7 @@ import io.github.vinceglb.filekit.dialogs.openFilePicker
 import io.github.vinceglb.filekit.dialogs.openFileSaver
 import io.github.vinceglb.filekit.readBytes
 import io.github.vinceglb.filekit.write
+import kotlin.time.Clock
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withContext
@@ -57,6 +58,8 @@ sealed interface SettingsBackupResult {
 
   data object Failed : SettingsBackupResult
 }
+
+class AutoSettingsBackup(val content: String, val hash: Int)
 
 /**
  * Saves the app settings and the per feed preferences to a JSON file and restores them. Feeds are
@@ -105,11 +108,31 @@ class SettingsBackupManager(
     }
   }
 
+  /**
+   * The backup to save on its own when the app leaves the screen, or null when there is nothing new
+   * to save. A device without feeds is a fresh install, whose default settings aren't worth
+   * keeping.
+   *
+   * @param force save even if nothing has changed since the last backup, because its file is gone.
+   */
+  suspend fun prepareAutoBackup(force: Boolean): AutoSettingsBackup? {
+    if (!settingsRepository.autoBackup.first()) return null
+    val (content, feedCount) = withContext(dispatchersProvider.io) { buildBackup() }
+    if (feedCount == 0) return null
+    val hash = content.hashCode()
+    if (!force && hash == settingsRepository.autoBackupHash()) return null
+    return AutoSettingsBackup(content = content, hash = hash)
+  }
+
+  suspend fun autoBackupSaved(backup: AutoSettingsBackup) {
+    settingsRepository.autoBackupSaved(contentHash = backup.hash, savedAt = Clock.System.now())
+  }
+
   private suspend fun buildBackup(): Pair<String, Int> {
-    val preferences = settingsRepository.preferencesForBackup()
+    val preferences = settingsRepository.preferencesForBackup().entries.sortedBy { it.key }
     val webViewFeedIds = settingsRepository.webViewFeedIds.first()
     val translateFeedIds = settingsRepository.translateFeedIds.first()
-    val feeds = rssRepository.allFeedsBlocking().filterNot { it.isDeleted }
+    val feeds = rssRepository.allFeedsBlocking().filterNot { it.isDeleted }.sortedBy { it.link }
 
     val backup = buildJsonObject {
       put(KEY_VERSION, BACKUP_VERSION)
@@ -191,7 +214,7 @@ class SettingsBackupManager(
       is Set<*> ->
         typed(
           TYPE_STRING_SET,
-          JsonArray(value.filterIsInstance<String>().map { JsonPrimitive(it) }),
+          JsonArray(value.filterIsInstance<String>().sorted().map { JsonPrimitive(it) }),
         )
       else -> null
     }

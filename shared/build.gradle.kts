@@ -217,6 +217,9 @@ kotlin {
       )
     }
 
+    // Draws the UI under test without a window.
+    jvmTest.dependencies { implementation(compose.desktop.currentOs) }
+
     compilerOptions { optIn.add("kotlin.time.ExperimentalTime") }
   }
 }

@@ -1,0 +1,5 @@
+CREATE TABLE IF NOT EXISTS feedProbe(
+  feedId TEXT NOT NULL PRIMARY KEY,
+  latestPostAt INTEGER,
+  failures INTEGER NOT NULL DEFAULT 0
+);

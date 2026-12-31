@@ -150,8 +150,9 @@ class PostSharedTransitionTest {
 
   @Test
   fun readerHeroCornerRadiusMatchesContentTypeAndAspectRatio() {
+    // Bramante shows the article image from edge to edge, without rounded corners.
     assertEquals(
-      28.dp,
+      0.dp,
       samplePost(imageUrl = "https://example.com/cover.jpg").readerHeroCornerRadius(),
     )
     assertEquals(

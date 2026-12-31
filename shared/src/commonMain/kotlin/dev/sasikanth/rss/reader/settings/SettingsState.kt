@@ -34,6 +34,7 @@ import dev.sasikanth.rss.reader.data.repository.BrowserType
 import dev.sasikanth.rss.reader.data.repository.HomeViewMode
 import dev.sasikanth.rss.reader.data.repository.MarkAsReadOn
 import dev.sasikanth.rss.reader.data.repository.Period
+import dev.sasikanth.rss.reader.update.AppUpdateStatus
 import kotlin.time.Instant
 
 @Immutable
@@ -72,6 +73,11 @@ data class SettingsState(
   val vpnAssist: Boolean = false,
   val vpnTunnel: String = "",
   val vpnDisconnectHours: Int = 2,
+  val checkUpdates: Boolean = true,
+  val appUpdateStatus: AppUpdateStatus = AppUpdateStatus.Idle,
+  val autoBackup: Boolean = true,
+  val lastAutoBackupAt: Instant? = null,
+  val feedWatch: Boolean = true,
   val imageCacheSizeBytes: Long,
   val imageCacheMaxSizeBytes: Long,
   val settingsBackupResult: SettingsBackupResult?,
