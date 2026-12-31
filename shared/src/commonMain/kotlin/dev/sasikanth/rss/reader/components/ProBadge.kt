@@ -41,6 +41,8 @@ import twine.shared.generated.resources.proBadgeLabel
 
 @Composable
 internal fun ProBadge(modifier: Modifier = Modifier) {
+  // Bramante has every feature unlocked, so the Twine "Pro" badge is never shown.
+  if (!SHOW_PRO_BADGE) return
   Row(
     modifier =
       modifier
@@ -64,3 +66,5 @@ internal fun ProBadge(modifier: Modifier = Modifier) {
     )
   }
 }
+
+private const val SHOW_PRO_BADGE = false

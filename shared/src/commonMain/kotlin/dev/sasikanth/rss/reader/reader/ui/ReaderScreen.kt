@@ -172,6 +172,7 @@ import dev.sasikanth.rss.reader.resources.icons.ArrowBack
 import dev.sasikanth.rss.reader.resources.icons.Close
 import dev.sasikanth.rss.reader.resources.icons.CollapseContent
 import dev.sasikanth.rss.reader.resources.icons.ExpandContent
+import dev.sasikanth.rss.reader.resources.icons.Search
 import dev.sasikanth.rss.reader.resources.icons.TwineIcons
 import dev.sasikanth.rss.reader.share.LocalShareHandler
 import dev.sasikanth.rss.reader.ui.AmbientSourceEntry
@@ -230,6 +231,7 @@ import twine.shared.generated.resources.buttonClose
 import twine.shared.generated.resources.buttonGoBack
 import twine.shared.generated.resources.readerCollapseScreen
 import twine.shared.generated.resources.readerExpandScreen
+import twine.shared.generated.resources.readerFind
 import twine.shared.generated.resources.readerPageCount
 import twine.shared.generated.resources.readerTranslationAlreadySpanish
 import twine.shared.generated.resources.readerTranslationFailed
@@ -314,8 +316,13 @@ internal fun ReaderScreen(
   val barVisibilityThresholdPx = with(LocalDensity.current) { 24.dp.toPx() }
   val barVisibility =
     remember(barVisibilityThresholdPx) { ReaderBarVisibility(barVisibilityThresholdPx) }
+  val find = remember { ReaderFindState() }
   LaunchedEffect(pagerState, barVisibility) {
-    snapshotFlow { pagerState.settledPage }.collect { barVisibility.show() }
+    snapshotFlow { pagerState.settledPage }
+      .collect {
+        barVisibility.show()
+        find.close()
+      }
   }
   // In the web view the top bar stays put: the page starts below it and moving either of them
   // while scrolling looked jumpy.
@@ -326,6 +333,7 @@ internal fun ReaderScreen(
         if (
           barVisibility.isVisible ||
             isSettledPageWebView ||
+            find.isActive ||
             state.panelContent != ReaderPanelContent.Actions
         ) {
           0f
@@ -706,6 +714,12 @@ internal fun ReaderScreen(
     }
   }
 
+  NavigationBackHandler(
+    state = rememberNavigationEventState(NavigationEventInfo.None),
+    isBackEnabled = find.isActive,
+    onBackCompleted = find::close,
+  )
+
   val isParentThemeDark = AppTheme.isDark
   val isDarkTheme =
     remember(effectiveThemeVariant, isParentThemeDark) {
@@ -785,9 +799,6 @@ internal fun ReaderScreen(
       SideEffect { isSettledPageWebView = settledIsWebView }
       // In the web view the band behind the top bar takes the page's own colour, so light pages
       // don't get a dark block on top.
-      val webBandColor =
-        if (settledIsWebView) settledPost?.let { ReaderWebPages.pageColors[it.link] } else null
-      StatusBarDarkIcons(dark = webBandColor != null && webBandColor.luminance() > 0.5f)
       // While swiping between articles the band blends from one page's colour to the next, so the
       // colour is already there when the swipe ends instead of appearing afterwards.
       val webBandColorAt: (Int) -> Color? = { page ->
@@ -806,20 +817,32 @@ internal fun ReaderScreen(
           null
         }
       }
+      val bandColorNow: () -> Color = {
+        val page = pagerState.currentPage
+        val offset = pagerState.currentPageOffsetFraction
+        val from = webBandColorAt(page) ?: Color.Transparent
+        val to =
+          if (offset == 0f) from
+          else webBandColorAt(if (offset > 0f) page + 1 else page - 1) ?: Color.Transparent
+        lerp(from, to, abs(offset).coerceIn(0f, 1f))
+      }
       val topBarBandModifier =
         Modifier.drawBehind {
-          val page = pagerState.currentPage
-          val offset = pagerState.currentPageOffsetFraction
-          val from = webBandColorAt(page) ?: Color.Transparent
-          val to =
-            if (offset == 0f) from
-            else webBandColorAt(if (offset > 0f) page + 1 else page - 1) ?: Color.Transparent
-          val color = lerp(from, to, abs(offset).coerceIn(0f, 1f))
+          val color = bandColorNow()
           if (color.alpha > 0f) drawRect(color)
         }
+      // Status bar icons follow the colour actually drawn behind them, also mid-swipe.
+      val currentBandColorNow by rememberUpdatedState(bandColorNow)
+      val darkStatusIcons by remember {
+        derivedStateOf {
+          val color = currentBandColorNow()
+          color.alpha > 0.5f && color.copy(alpha = 1f).luminance() > 0.5f
+        }
+      }
+      StatusBarDarkIcons(dark = darkStatusIcons)
 
       ShortcutHandler { event ->
-        if (event.type != KeyEventType.KeyUp) return@ShortcutHandler false
+        if (event.type != KeyEventType.KeyUp || find.isActive) return@ShortcutHandler false
 
         return@ShortcutHandler when (event.key) {
           Key.DirectionRight -> {
@@ -1010,10 +1033,19 @@ internal fun ReaderScreen(
       CompositionLocalProvider(
         LocalEdgeFadeSurfaceColor provides edgeFadeSurfaceColor,
         LocalReaderTopBarHiddenFraction provides topBarHiddenFractionProvider,
+        LocalReaderFind provides find,
       ) {
         Scaffold(
           modifier = modifier.fillMaxSize().then(interactionModifier),
           topBar = {
+            if (find.isActive) {
+              ReaderFindBar(
+                state = find,
+                buttonBackground = topBarButtonBackground,
+                modifier = topBarBandModifier,
+              )
+              return@Scaffold
+            }
             CenterAlignedTopAppBar(
               modifier =
                 rememberReaderTopBarOverlayModifier(enabled = isReaderSharedChromeEnabled)
@@ -1063,6 +1095,17 @@ internal fun ReaderScreen(
                 }
               },
               actions = {
+                if (
+                  settledIsWebView || settledPageViewModel?.contentType is ReaderContentType.Article
+                ) {
+                  CircularIconButton(
+                    backgroundColor = topBarButtonBackground,
+                    modifier = Modifier.padding(end = 12.dp),
+                    icon = TwineIcons.Search,
+                    label = stringResource(Res.string.readerFind),
+                    onClick = find::open,
+                  )
+                }
                 if (toggleReaderPaneExpanded != null) {
                   CircularIconButton(
                     backgroundColor = topBarButtonBackground,
@@ -1406,7 +1449,8 @@ internal fun ReaderScreen(
                 animateFloatAsState(
                   targetValue =
                     if (
-                      barVisibility.isVisible || state.panelContent != ReaderPanelContent.Actions
+                      (barVisibility.isVisible && !find.isActive) ||
+                        state.panelContent != ReaderPanelContent.Actions
                     ) {
                       0f
                     } else {

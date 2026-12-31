@@ -31,6 +31,11 @@ import android.webkit.WebResourceError
 import android.webkit.WebResourceRequest
 import android.webkit.WebView
 import android.webkit.WebViewClient
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.material3.pulltorefresh.PullToRefreshDefaults
+import androidx.compose.material3.pulltorefresh.rememberPullToRefreshState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
@@ -38,7 +43,9 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
@@ -47,13 +54,18 @@ import androidx.compose.ui.viewinterop.AndroidView
 import androidx.navigationevent.NavigationEventInfo
 import androidx.navigationevent.compose.NavigationBackHandler
 import androidx.navigationevent.compose.rememberNavigationEventState
+import androidx.webkit.WebViewCompat
+import androidx.webkit.WebViewFeature
 import dev.sasikanth.rss.reader.network.NetworkErrorKind
 import dev.sasikanth.rss.reader.network.networkBlockDetector
 import dev.sasikanth.rss.reader.reader.ui.ImageClickEvent
 import dev.sasikanth.rss.reader.reader.ui.LocalOnImageClick
+import dev.sasikanth.rss.reader.reader.ui.LocalReaderFind
 import dev.sasikanth.rss.reader.reader.ui.LocalReaderScrollReporter
+import dev.sasikanth.rss.reader.reader.ui.READER_FIND_DEBOUNCE_MILLIS
 import dev.sasikanth.rss.reader.translation.TranslationOutcome
 import dev.sasikanth.rss.reader.translation.translateToSpanish
+import dev.sasikanth.rss.reader.ui.AppTheme
 import dev.sasikanth.rss.reader.utils.ExternalLinks
 import dev.sasikanth.rss.reader.utils.FullscreenWebChromeClient
 import dev.sasikanth.rss.reader.utils.HoldToFastForward
@@ -61,6 +73,8 @@ import dev.sasikanth.rss.reader.utils.MediaDownloads
 import dev.sasikanth.rss.reader.utils.cancelTouch
 import kotlin.coroutines.resume
 import kotlin.math.abs
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.suspendCancellableCoroutine
 import org.jetbrains.compose.resources.getString
 import org.json.JSONArray
@@ -84,6 +98,11 @@ private class ReaderWebCallbacks {
   var onHistoryChanged: (WebView) -> Unit = {}
   var onPageColor: (Int) -> Unit = {}
   var onPageLoaded: () -> Unit = {}
+  var onPageVisible: () -> Unit = {}
+
+  /** How far the page is pulled down from its top; 1 is enough to reload it. */
+  var onPull: (Float) -> Unit = {}
+  var onPullEnd: (reload: Boolean) -> Unit = {}
 }
 
 private class ReaderWebViewTag(
@@ -113,6 +132,7 @@ private object ReaderWebViewCache {
   }
 
   fun park(url: String, webView: WebView) {
+    webView.readerTag?.chromeClient?.onHideCustomView()
     (webView.parent as? ViewGroup)?.removeView(webView)
     webView.evaluateJavascript(PAUSE_MEDIA_SCRIPT, null)
     webView.onPause()
@@ -147,6 +167,9 @@ internal actual fun ReaderWebView(
   var canGoBack by remember { mutableStateOf(false) }
   var pageLoads by remember { mutableIntStateOf(0) }
   var wasShown by remember { mutableStateOf(false) }
+  var isReloading by remember { mutableStateOf(false) }
+  val pullState = rememberPullToRefreshState()
+  val coroutineScope = rememberCoroutineScope()
 
   SideEffect {
     webViewRef?.readerTag?.callbacks?.apply {
@@ -164,9 +187,38 @@ internal actual fun ReaderWebView(
           ReaderWebPages.currentUrls.remove(url)
         }
       }
-      this.onPageColor = { argb -> ReaderWebPages.pageColors[url] = Color(argb) }
-      this.onPageLoaded = { pageLoads++ }
+      this.onPageColor = { argb ->
+        // Plain white is also what the WebView shows before the page paints, so it doesn't replace
+        // a colour already found for this page.
+        val previous = ReaderWebPages.pageColors[url]
+        val isPlainWhite = argb == android.graphics.Color.WHITE
+        if (!isPlainWhite || previous == null || previous == Color.White) {
+          ReaderWebPages.pageColors[url] = Color(argb)
+        }
+      }
+      this.onPageLoaded = {
+        pageLoads++
+        isReloading = false
+      }
+      this.onPageVisible = { isReloading = false }
+      this.onPull = { fraction ->
+        if (!isReloading) coroutineScope.launch { pullState.snapTo(fraction) }
+      }
+      this.onPullEnd = { reload ->
+        if (!isReloading) {
+          if (reload) {
+            isReloading = true
+            webViewRef?.reload()
+          } else {
+            coroutineScope.launch { pullState.animateToHidden() }
+          }
+        }
+      }
     }
+  }
+
+  LaunchedEffect(isReloading) {
+    if (isReloading) pullState.animateToThreshold() else pullState.animateToHidden()
   }
 
   // Translation of the page in place, with the phone's own translator. It runs again after
@@ -189,41 +241,127 @@ internal actual fun ReaderWebView(
     if (active) {
       wasShown = true
       webView.onResume()
+      // Look at the header again now that the page is on screen and painted.
+      delay(300)
+      webView.reportPageColor()
+      delay(1200)
+      webView.reportPageColor()
     } else {
       webView.evaluateJavascript(PAUSE_MEDIA_SCRIPT, null)
       if (wasShown) webView.onPause() else webView.onResume()
+      // A neighbouring page paints off screen: keep reading its header for a while so the top bar
+      // already has its colour when the user swipes to it.
+      if (!wasShown) {
+        repeat(NEIGHBOUR_COLOR_CHECKS) {
+          delay(NEIGHBOUR_COLOR_CHECK_MILLIS)
+          webView.reportPageColor()
+        }
+      }
     }
+  }
+
+  // Search inside the page, with the WebView's own search: it marks the matches and scrolls to
+  // them.
+  val find = LocalReaderFind.current?.takeIf { active && it.isActive }
+  val findQuery = find?.query.orEmpty()
+  LaunchedEffect(webViewRef, find, findQuery, pageLoads) {
+    val webView = webViewRef ?: return@LaunchedEffect
+    if (find == null || findQuery.isBlank()) {
+      webView.setFindListener(null)
+      webView.clearMatches()
+      find?.onResults(matchCount = 0, currentMatch = -1)
+      return@LaunchedEffect
+    }
+    delay(READER_FIND_DEBOUNCE_MILLIS)
+    webView.setFindListener { activeMatch, matchCount, isDoneCounting ->
+      if (isDoneCounting && find.isActive) {
+        find.onResults(
+          matchCount = matchCount,
+          currentMatch = if (matchCount > 0) activeMatch else -1,
+        )
+      }
+    }
+    webView.findAllAsync(findQuery)
+  }
+  LaunchedEffect(webViewRef, find) {
+    find?.steps?.collect { forward -> webViewRef?.findNext(forward) }
   }
 
   // After following a link inside the page, back returns to the previous page instead of leaving
   // the article.
   NavigationBackHandler(
     state = rememberNavigationEventState(NavigationEventInfo.None),
-    isBackEnabled = active && canGoBack,
+    isBackEnabled = active && canGoBack && find == null,
   ) {
     webViewRef?.goBack()
   }
 
-  AndroidView(
-    modifier = modifier,
-    factory = { context ->
-      val webView =
-        ReaderWebViewCache.take(url, context) ?: createReaderWebView(context).apply { loadUrl(url) }
-      canGoBack = webView.canGoBack()
-      webViewRef = webView
-      webView
-    },
-    onRelease = { webView ->
-      webViewRef = null
-      ReaderWebViewCache.park(url, webView)
-    },
-  )
+  Box(modifier = if (find != null) modifier.imePadding() else modifier) {
+    AndroidView(
+      modifier = Modifier.fillMaxSize(),
+      factory = { context ->
+        val webView =
+          ReaderWebViewCache.take(url, context)
+            ?: createReaderWebView(context).apply { loadUrl(url) }
+        canGoBack = webView.canGoBack()
+        webViewRef = webView
+        webView
+      },
+      onRelease = { webView ->
+        webViewRef = null
+        ReaderWebViewCache.park(url, webView)
+      },
+    )
+
+    PullToRefreshDefaults.Indicator(
+      modifier = Modifier.align(Alignment.TopCenter),
+      state = pullState,
+      isRefreshing = isReloading,
+      containerColor = AppTheme.colorScheme.surfaceContainerHigh,
+      color = AppTheme.colorScheme.primary,
+    )
+  }
+}
+
+/**
+ * WebView that reloads its page when its width changes a lot, as when a foldable is folded or
+ * unfolded. Otherwise the page keeps the layout it got at the old width and, after folding, must be
+ * scrolled sideways (also seen in browsers and other apps). After leaving a fullscreen video on a
+ * turned screen, reloading would stop the video, so it's done only if the page doesn't fit.
+ */
+private class FoldAwareWebView(context: Context) : WebView(context) {
+  /**
+   * Whether the current touch tried to scroll past the top of the page. The page reports it only
+   * when nothing inside it (a map, a box with its own scroll) used the gesture.
+   */
+  var pulledPastTop = false
+
+  override fun onOverScrolled(scrollX: Int, scrollY: Int, clampedX: Boolean, clampedY: Boolean) {
+    super.onOverScrolled(scrollX, scrollY, clampedX, clampedY)
+    if (clampedY && scrollY <= 0) pulledPastTop = true
+  }
+
+  private val reloadIfCut = Runnable {
+    if (canScrollHorizontally(1) || canScrollHorizontally(-1)) reload()
+  }
+
+  override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
+    super.onSizeChanged(w, h, oldw, oldh)
+    if (readerTag?.chromeClient?.recentlyLeftFullscreen == true) {
+      removeCallbacks(reloadIfCut)
+      postDelayed(reloadIfCut, FIT_CHECK_MILLIS)
+      return
+    }
+    if (oldw > 0 && w > 0 && kotlin.math.abs(w - oldw) > oldw / 5 && url != null) {
+      post { reload() }
+    }
+  }
 }
 
 @SuppressLint("SetJavaScriptEnabled", "ClickableViewAccessibility")
 private fun createReaderWebView(context: Context): WebView {
   val callbacks = ReaderWebCallbacks()
-  return WebView(context).apply {
+  return FoldAwareWebView(context).apply {
     layoutParams =
       ViewGroup.LayoutParams(
         ViewGroup.LayoutParams.MATCH_PARENT,
@@ -310,25 +448,20 @@ private fun createReaderWebView(context: Context): WebView {
 
         override fun onPageCommitVisible(view: WebView, url: String?) {
           if (pageVisibleAt == 0L) pageVisibleAt = SystemClock.uptimeMillis()
+          callbacks.onPageVisible()
           view.evaluateJavascript(MEDIA_POLICY_SCRIPT, null)
           view.evaluateJavascript(IMAGE_TAP_SCRIPT, null)
-          reportPageColor(view)
+          view.reportPageColor()
         }
 
         override fun onPageFinished(view: WebView, url: String?) {
           view.evaluateJavascript(MEDIA_POLICY_SCRIPT, null)
           view.evaluateJavascript(IMAGE_TAP_SCRIPT, null)
-          reportPageColor(view)
+          view.reportPageColor()
+          // Some headers are styled by scripts after load: look again a little later.
+          view.postDelayed({ view.reportPageColor() }, PAGE_COLOR_RECHECK_MILLIS)
+          view.postDelayed({ view.reportPageColor() }, PAGE_COLOR_LATE_RECHECK_MILLIS)
           callbacks.onPageLoaded()
-        }
-
-        private fun reportPageColor(view: WebView) {
-          view.evaluateJavascript(PAGE_COLOR_SCRIPT) { result ->
-            val parts = result?.trim('"')?.split(",")?.mapNotNull { it.trim().toIntOrNull() }
-            if (parts != null && parts.size == 3) {
-              callbacks.onPageColor(android.graphics.Color.rgb(parts[0], parts[1], parts[2]))
-            }
-          }
         }
 
         override fun doUpdateVisitedHistory(view: WebView, url: String?, isReload: Boolean) {
@@ -355,13 +488,31 @@ private fun createReaderWebView(context: Context): WebView {
         }
       }
 
+    // Media gestures in embedded frames (other sites) are answered from inside the frame through
+    // this interface, which the WebView exposes to every frame.
+    addJavascriptInterface(
+      object {
+        @JavascriptInterface
+        fun frameResult(handled: Boolean) {
+          post { pendingFrameResult?.let { it(handled) } }
+        }
+      },
+      MEDIA_FRAME_INTERFACE,
+    )
+    if (WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)) {
+      WebViewCompat.addDocumentStartJavaScript(this, MEDIA_FRAME_SCRIPT, setOf("*"))
+      WebViewCompat.addDocumentStartJavaScript(this, VIDEO_EMBED_SCRIPT, setOf("*"))
+    }
+
     val gestureDetector =
       GestureDetector(
         context,
         object : GestureDetector.SimpleOnGestureListener() {
           override fun onDoubleTap(e: MotionEvent): Boolean {
             callbacks.onHaptic()
-            callbacks.onDoubleTap()
+            // On the left or right edge of a video (also inside embeds such as X or YouTube) a
+            // double tap seeks 5 seconds; anywhere else it switches between RSS and web view.
+            runMediaAction("seek", e.x, e.y) { handled -> if (!handled) callbacks.onDoubleTap() }
             return true
           }
         },
@@ -384,13 +535,10 @@ private fun createReaderWebView(context: Context): WebView {
     val holdToFastForward =
       HoldToFastForward(
         view = this,
-        onHold = { x, y, engage ->
-          evaluateJavascript(fastForwardStartScript(x / density, y / density)) { result ->
-            if (result?.trim('"') == "1") engage()
-          }
-        },
+        onHold = { x, y, engage -> runMediaAction("fast", x, y) { if (it) engage() } },
         onRelease = { evaluateJavascript(FAST_FORWARD_END_SCRIPT, null) },
       )
+    chromeClient.onFullscreenTouch = holdToFastForward::onTouchEvent
 
     // Long press on an image or a paused video opens the same menu as in the RSS view (save,
     // share, copy link). Images are found by the WebView itself; videos are looked up in the page.
@@ -400,6 +548,10 @@ private fun createReaderWebView(context: Context): WebView {
     var lastMoveY = 0f
     var lastMoveScrollY = 0
     var movedSinceDown = false
+    // Pulling the page down from its top reloads it.
+    val pullThreshold = PullToRefreshDefaults.PositionalThreshold.value * density / PULL_FOLLOW
+    var startedAtTop = false
+    var pullStartY: Float? = null
     setOnLongClickListener { view ->
       val onMediaLongPress = callbacks.onMediaLongPress ?: return@setOnLongClickListener false
       val webView = view as WebView
@@ -430,6 +582,20 @@ private fun createReaderWebView(context: Context): WebView {
     setOnTouchListener { view, event ->
       if (holdToFastForward.onTouchEvent(event)) {
         cancelTouch(view, event)
+        pullStartY?.let { callbacks.onPullEnd(false) }
+        pullStartY = null
+        return@setOnTouchListener true
+      }
+      pullStartY?.let { startY ->
+        val pull = ((event.y - startY) / pullThreshold).coerceIn(0f, MAX_PULL)
+        when (event.actionMasked) {
+          MotionEvent.ACTION_MOVE -> callbacks.onPull(pull)
+          MotionEvent.ACTION_UP,
+          MotionEvent.ACTION_CANCEL -> {
+            pullStartY = null
+            callbacks.onPullEnd(event.actionMasked == MotionEvent.ACTION_UP && pull >= 1f)
+          }
+        }
         return@setOnTouchListener true
       }
       gestureDetector.onTouchEvent(event)
@@ -445,6 +611,8 @@ private fun createReaderWebView(context: Context): WebView {
         lastMoveY = event.rawY
         lastMoveScrollY = view.scrollY
         movedSinceDown = false
+        startedAtTop = view.scrollY <= 0
+        pulledPastTop = false
       }
       if (event.actionMasked == MotionEvent.ACTION_UP) {
         lastUserTouchAt = SystemClock.uptimeMillis()
@@ -468,6 +636,17 @@ private fun createReaderWebView(context: Context): WebView {
         if (dx > verticalLockSlop || dy > verticalLockSlop) movedSinceDown = true
         if (dy > verticalLockSlop && dy > dx) {
           view.parent?.requestDisallowInterceptTouchEvent(true)
+          if (
+            startedAtTop &&
+              pulledPastTop &&
+              event.y > lastTouchY &&
+              event.pointerCount == 1 &&
+              !canZoomOut()
+          ) {
+            pullStartY = event.y
+            cancelTouch(view, event)
+            return@setOnTouchListener true
+          }
         }
       }
       // Tell the page about the touch from here as well: some sites stop touch events before they
@@ -531,32 +710,192 @@ private fun videoAtPointScript(x: Float, y: Float): String =
   """
     .trimIndent()
 
-private fun fastForwardStartScript(x: Float, y: Float): String =
+private const val MEDIA_FRAME_INTERFACE = "BramanteMedia"
+
+private var pendingFrameResult: ((Boolean) -> Unit)? = null
+
+/**
+ * Runs a media gesture ("seek" or "fast") at a point of the WebView. The video is looked for in the
+ * page and, when the point is over an embedded frame, inside that frame, which answers through
+ * [MEDIA_FRAME_INTERFACE]. [onResult] gets whether a video took the gesture.
+ */
+private fun WebView.runMediaAction(
+  action: String,
+  x: Float,
+  y: Float,
+  onResult: (Boolean) -> Unit,
+) {
+  val density = resources.displayMetrics.density
+  evaluateJavascript(MEDIA_FRAME_SCRIPT, null)
+  evaluateJavascript(
+    "(window.__bramanteMedia ? window.__bramanteMedia('$action', ${x / density}, ${y / density}) : '')"
+  ) { result ->
+    when (result?.trim('"')) {
+      "1" -> onResult(true)
+      "f" -> {
+        var done = false
+        val finish: (Boolean) -> Unit = { handled ->
+          if (!done) {
+            done = true
+            pendingFrameResult = null
+            onResult(handled)
+          }
+        }
+        pendingFrameResult = finish
+        postDelayed({ finish(false) }, FRAME_RESULT_TIMEOUT_MILLIS)
+      }
+      else -> onResult(false)
+    }
+  }
+}
+
+private const val FIT_CHECK_MILLIS = 800L
+
+// How much of the finger's movement the reload indicator follows, and how far it can be pulled.
+private const val PULL_FOLLOW = 0.5f
+private const val MAX_PULL = 1.4f
+private const val FRAME_RESULT_TIMEOUT_MILLIS = 400L
+
+// Runs in the page and in every embedded frame. Finds the video under a point and seeks it 5 s
+// (edges only) or plays it at 2x while held. Over an iframe the gesture is passed to that frame.
+private val MEDIA_FRAME_SCRIPT =
   """
   (function() {
-    var el = document.elementFromPoint($x, $y);
-    var v = null;
-    for (var n = el; n && !v; n = n.parentElement) {
-      if (n instanceof HTMLVideoElement) v = n;
-      else if (n.querySelector) v = n.querySelector('video');
-    }
-    if (!v) {
-      var all = document.querySelectorAll('video');
-      for (var i = 0; i < all.length && !v; i++) {
-        var r = all[i].getBoundingClientRect();
-        if ($x >= r.left && $x <= r.right && $y >= r.top && $y <= r.bottom) v = all[i];
+    if (window.__bramanteMedia) return;
+    // The WebView's own video controls leave fullscreen when the device is turned away from the
+    // video's shape (an upright video on a sideways screen). This listener is added before any
+    // video exists, so it runs first and keeps the turn from reaching them.
+    window.addEventListener('orientationchange', function(e) {
+      var el = document.fullscreenElement;
+      if (el && (el instanceof HTMLVideoElement || el.tagName.indexOf('-') > 0)) {
+        e.stopImmediatePropagation();
       }
+    }, true);
+    function videoAt(x, y) {
+      var el = document.elementFromPoint(x, y);
+      if (el && el.tagName === 'IFRAME') return null;
+      for (var n = el; n; n = n.parentElement) {
+        if (n instanceof HTMLVideoElement) return n;
+        if (n.querySelector) { var q = n.querySelector('video'); if (q) return q; }
+      }
+      var all = document.querySelectorAll('video');
+      for (var i = 0; i < all.length; i++) {
+        var r = all[i].getBoundingClientRect();
+        if (x >= r.left && x <= r.right && y >= r.top && y <= r.bottom) return all[i];
+      }
+      return null;
     }
-    if (!v || v.paused) return '';
-    window.__bramanteFast = { video: v, rate: v.playbackRate || 1 };
-    v.playbackRate = 2;
-    return '1';
+    function bubble(v, forward) {
+      var r = v.getBoundingClientRect();
+      var b = document.createElement('div');
+      b.textContent = forward ? '5 s \u00bb' : '\u00ab 5 s';
+      b.style.cssText = 'position:fixed;z-index:2147483647;pointer-events:none;padding:8px 14px;' +
+        'border-radius:20px;background:rgba(0,0,0,.6);color:#fff;font:600 15px sans-serif;' +
+        'transition:opacity .4s;top:' + (r.top + r.height / 2 - 18) + 'px;' +
+        (forward ? 'left:' + (r.right - 90) : 'left:' + (r.left + 20)) + 'px';
+      (document.body || document.documentElement).appendChild(b);
+      setTimeout(function() { b.style.opacity = '0'; }, 450);
+      setTimeout(function() { b.remove(); }, 900);
+    }
+    function apply(v, action, x) {
+      if (action === 'seek') {
+        var r = v.getBoundingClientRect();
+        var rel = (x - r.left) / (r.width || 1);
+        if (rel > 0.35 && rel < 0.65) return false;
+        var forward = rel >= 0.65;
+        var t = v.currentTime + (forward ? 5 : -5);
+        if (isFinite(v.duration)) t = Math.min(t, v.duration - 0.1);
+        v.currentTime = Math.max(0, t);
+        bubble(v, forward);
+        return true;
+      }
+      if (action === 'fast') {
+        if (v.paused) return false;
+        window.__bramanteFast = { video: v, rate: v.playbackRate || 1 };
+        v.playbackRate = 2;
+        return true;
+      }
+      return false;
+    }
+    function report(handled) {
+      try { if (window.BramanteMedia) window.BramanteMedia.frameResult(handled); } catch (e) {}
+    }
+    window.__bramanteMedia = function(action, x, y, nested) {
+      if (action === 'fastEnd') {
+        var f = window.__bramanteFast;
+        if (f) { f.video.playbackRate = f.rate; window.__bramanteFast = null; }
+        var frames = document.querySelectorAll('iframe');
+        for (var i = 0; i < frames.length; i++) {
+          try { frames[i].contentWindow.postMessage({ bramanteMedia: 'fastEnd' }, '*'); } catch (e) {}
+        }
+        return '';
+      }
+      var v = videoAt(x, y);
+      if (v) { var ok = apply(v, action, x); if (nested) report(ok); return ok ? '1' : ''; }
+      var el = document.elementFromPoint(x, y);
+      if (el && el.tagName === 'IFRAME' && el.contentWindow) {
+        var fr = el.getBoundingClientRect();
+        el.contentWindow.postMessage({ bramanteMedia: action, x: x - fr.left, y: y - fr.top }, '*');
+        return 'f';
+      }
+      if (nested) report(false);
+      return '';
+    };
+    window.addEventListener('message', function(e) {
+      var d = e.data;
+      if (d && typeof d === 'object' && d.bramanteMedia) {
+        window.__bramanteMedia(d.bramanteMedia, d.x, d.y, true);
+      }
+    });
+  })();
+  """
+    .trimIndent()
+
+// Fixes for videos embedded in other sites' frames, mainly in Disqus comments. Disqus loads its
+// frame without permission for fullscreen, so no video inside a comment can use it; the permission
+// only counts if it's there before the frame loads. Disqus also leaves the video's thumbnail as the
+// background of a box taller than the player, so part of it shows below the video.
+private val VIDEO_EMBED_SCRIPT =
+  """
+  (function() {
+    if (window.__bramanteFrames) return;
+    window.__bramanteFrames = true;
+    var VIDEO_HOST = /(^|\.)(disqus\.com|youtube\.com|youtube-nocookie\.com|vimeo\.com|embedly\.com)$/;
+    function allow(f) {
+      if (f.allowFullscreen) return;
+      var host = '';
+      try { host = new URL(f.src, location.href).hostname; } catch (e) {}
+      if (VIDEO_HOST.test(host)) f.allowFullscreen = true;
+    }
+    var setAttribute = Element.prototype.setAttribute;
+    HTMLIFrameElement.prototype.setAttribute = function() {
+      setAttribute.apply(this, arguments);
+      allow(this);
+    };
+    var src = Object.getOwnPropertyDescriptor(HTMLIFrameElement.prototype, 'src');
+    Object.defineProperty(HTMLIFrameElement.prototype, 'src', {
+      configurable: true,
+      enumerable: src.enumerable,
+      get: src.get,
+      set: function(value) {
+        src.set.call(this, value);
+        allow(this);
+      }
+    });
+    if (location.hostname === 'disqus.com') {
+      document.addEventListener('DOMContentLoaded', function() {
+        var style = document.createElement('style');
+        style.textContent = '.media-activated .media-content-placeholder:has(iframe)' +
+          '{background:none!important;min-height:0!important}';
+        document.head.appendChild(style);
+      });
+    }
   })();
   """
     .trimIndent()
 
 private const val FAST_FORWARD_END_SCRIPT =
-  "(function(){var f=window.__bramanteFast;if(f){f.video.playbackRate=f.rate;window.__bramanteFast=null;}})();"
+  "(window.__bramanteMedia && window.__bramanteMedia('fastEnd', 0, 0));"
 
 private const val IMAGE_TAP_INTERFACE = "BramanteImages"
 
@@ -590,6 +929,62 @@ private val IMAGE_TAP_SCRIPT =
 
 // The colour the page paints at its top (its theme-color, else the background of the header or of
 // the page), as "r,g,b", so the reader's top bar can blend with it. Empty when it can't tell.
+private const val PAGE_COLOR_RECHECK_MILLIS = 1500L
+private const val NEIGHBOUR_COLOR_CHECKS = 10
+private const val NEIGHBOUR_COLOR_CHECK_MILLIS = 800L
+private const val PAGE_COLOR_LATE_RECHECK_MILLIS = 4000L
+
+/**
+ * Reports the colour at the top of the page: what is actually drawn there when the page is at the
+ * top, otherwise what the page's code says. Called several times (on load, later, and when the page
+ * is shown), since an early look can happen before the header is painted.
+ */
+private fun WebView.reportPageColor() {
+  val callbacks = readerTag?.callbacks ?: return
+  sampleTopColor(this)?.let {
+    callbacks.onPageColor(it)
+    return
+  }
+  evaluateJavascript(PAGE_COLOR_SCRIPT) { result ->
+    val parts = result?.trim('"')?.split(",")?.mapNotNull { it.trim().toIntOrNull() }
+    if (parts != null && parts.size == 3) {
+      callbacks.onPageColor(android.graphics.Color.rgb(parts[0], parts[1], parts[2]))
+    }
+  }
+}
+
+/**
+ * Most common colour in the top rows drawn by the WebView (the site's header), or null when the
+ * page isn't scrolled to the top or nothing opaque is drawn there yet.
+ */
+private fun sampleTopColor(view: WebView): Int? {
+  val width = view.width
+  if (width <= 0 || view.height <= 0 || view.scrollY > 0) return null
+  return runCatching {
+      val rows = 6
+      val bitmap = Bitmap.createBitmap(width, rows, Bitmap.Config.ARGB_8888)
+      val canvas = android.graphics.Canvas(bitmap)
+      canvas.translate(-view.scrollX.toFloat(), -view.scrollY.toFloat())
+      view.draw(canvas)
+      val counts = HashMap<Int, Int>()
+      val firstSeen = HashMap<Int, Int>()
+      for (y in 2 until rows) {
+        for (x in 0 until width step 3) {
+          val px = bitmap.getPixel(x, y)
+          if (android.graphics.Color.alpha(px) < 250) continue
+          // Group nearly equal colours, so gradients and anti-aliasing don't split the vote.
+          val key = (px and 0xF0F0F0)
+          counts[key] = (counts[key] ?: 0) + 1
+          firstSeen.getOrPut(key) { px }
+        }
+      }
+      bitmap.recycle()
+      val best = counts.maxByOrNull { it.value } ?: return@runCatching null
+      if (best.value < width / 3 / 4) null else firstSeen[best.key]?.or(0xFF000000.toInt())
+    }
+    .getOrNull()
+}
+
 private val PAGE_COLOR_SCRIPT =
   """
   (function() {
@@ -608,11 +1003,45 @@ private val PAGE_COLOR_SCRIPT =
       d.remove();
       return v;
     }
-    var meta = document.querySelector('meta[name="theme-color"]');
-    var c = meta && meta.content ? rgb(css(meta.content)) : null;
+    // The colour of what is at the top of the page (usually the site's header), sampled at a few
+    // points across; the site's theme-color is only a fallback, as many sites leave it white.
+    // Own colour of an element: its background colour, or the first colour of a gradient
+    // background (headers such as Genbeta's or Xataka's are gradients).
+    function own(el) {
+      var st = getComputedStyle(el);
+      var c = rgb(st.backgroundColor);
+      if (!c && st.backgroundImage && st.backgroundImage.indexOf('gradient') >= 0) {
+        var m = st.backgroundImage.match(/rgba?\([^)]+\)/);
+        if (m) c = rgb(m[0]);
+      }
+      return c;
+    }
+    // Every element stacked at the point, top first, so invisible overlays covering the page are
+    // skipped and the first one with a colour wins.
+    function topAt(x) {
+      var els = document.elementsFromPoint ? document.elementsFromPoint(x, 2)
+        : [document.elementFromPoint(x, 2)];
+      for (var i = 0; i < els.length; i++) {
+        var el = els[i];
+        if (!el || el === document.documentElement || el === document.body) continue;
+        var r = el.getBoundingClientRect();
+        if (r.width < window.innerWidth * 0.5 || r.height < 8) continue;
+        var c = own(el);
+        if (c) return c;
+      }
+      return null;
+    }
+    var w = window.innerWidth, votes = {}, c = null, best = 0;
+    [w * 0.1, w / 2, w * 0.9].forEach(function(x) {
+      var t = topAt(x);
+      if (!t) return;
+      var k = t.join(',');
+      votes[k] = (votes[k] || 0) + 1;
+      if (votes[k] > best) { best = votes[k]; c = t; }
+    });
     if (!c) {
-      var el = document.elementFromPoint(window.innerWidth / 2, 2);
-      while (el && !c) { c = rgb(getComputedStyle(el).backgroundColor); el = el.parentElement; }
+      var meta = document.querySelector('meta[name="theme-color"]');
+      c = meta && meta.content ? rgb(css(meta.content)) : null;
     }
     if (!c) c = rgb(getComputedStyle(document.body).backgroundColor);
     if (!c) c = rgb(getComputedStyle(document.documentElement).backgroundColor);
@@ -713,8 +1142,8 @@ private const val PAUSE_MEDIA_SCRIPT =
 private val MEDIA_POLICY_SCRIPT =
   """
   (function() {
-    if (window.__bramanteMedia) return;
-    window.__bramanteMedia = true;
+    if (window.__bramantePolicy) return;
+    window.__bramantePolicy = true;
     var lastTouch = 0;
     function touched() { lastTouch = Date.now(); }
     ['pointerdown', 'touchstart', 'touchend', 'click'].forEach(function(t) {

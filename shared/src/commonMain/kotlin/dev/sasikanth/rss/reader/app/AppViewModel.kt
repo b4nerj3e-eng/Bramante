@@ -24,6 +24,7 @@ import dev.sasikanth.rss.reader.billing.BillingHandler
 import dev.sasikanth.rss.reader.billing.SubscriptionResult
 import dev.sasikanth.rss.reader.core.model.local.Feed
 import dev.sasikanth.rss.reader.core.model.local.FeedGroup
+import dev.sasikanth.rss.reader.core.model.local.FeedHealthItem
 import dev.sasikanth.rss.reader.core.model.local.PostsType
 import dev.sasikanth.rss.reader.core.model.local.ThemeVariant
 import dev.sasikanth.rss.reader.data.refreshpolicy.RefreshPolicy
@@ -34,16 +35,21 @@ import dev.sasikanth.rss.reader.data.repository.ObservableActiveSource
 import dev.sasikanth.rss.reader.data.repository.RssRepository
 import dev.sasikanth.rss.reader.data.repository.SettingsRepository
 import dev.sasikanth.rss.reader.data.sync.SyncCoordinator
+import dev.sasikanth.rss.reader.data.sync.SyncState
 import dev.sasikanth.rss.reader.data.sync.auth.OAuthManager
+import dev.sasikanth.rss.reader.data.sync.utils.FeedWatcher
 import dev.sasikanth.rss.reader.data.utils.PostsFilterUtils
 import dev.sasikanth.rss.reader.debug.toKermitSeverity
 import dev.sasikanth.rss.reader.network.networkBlockDetector
 import dev.sasikanth.rss.reader.platform.LinkHandler
 import dev.sasikanth.rss.reader.reader.ReaderScreenArgs
 import dev.sasikanth.rss.reader.reader.ReaderScreenArgs.FromScreen
+import dev.sasikanth.rss.reader.update.AppUpdateChecker
 import kotlin.time.Clock
 import kotlin.time.Duration.Companion.milliseconds
+import kotlin.time.Duration.Companion.seconds
 import kotlin.time.Instant
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -61,6 +67,8 @@ import kotlinx.datetime.TimeZone
 import kotlinx.datetime.toLocalDateTime
 import me.tatarka.inject.annotations.Inject
 
+private val PERIODIC_CHECKS_DELAY = 5.seconds
+
 @Stable
 @Inject
 class AppViewModel(
@@ -74,6 +82,8 @@ class AppViewModel(
   private val appInfo: AppInfo,
   private val appIconManager: AppIconManager,
   private val billingHandler: BillingHandler,
+  val appUpdateChecker: AppUpdateChecker,
+  private val feedWatcher: FeedWatcher,
 ) : ViewModel() {
 
   private val _state = MutableStateFlow(AppState.DEFAULT.copy(versionName = appInfo.versionName))
@@ -83,8 +93,13 @@ class AppViewModel(
   private val _navigateToReader = MutableSharedFlow<ReaderScreenArgs>()
   val navigateToReader: SharedFlow<ReaderScreenArgs> = _navigateToReader.asSharedFlow()
 
+  /** Feeds that have just been found to be inactive or failing. */
+  val feedAlert: StateFlow<List<FeedHealthItem>> = feedWatcher.alert
+
+  private var periodicChecks: Job? = null
+
   init {
-    refreshFeedsIfExpired()
+    refreshFeedsOnLaunch()
     setupSessionTracking()
     migrateLegacyAppIcon()
     backfillFeedFavIconDefaults()
@@ -95,9 +110,8 @@ class AppViewModel(
       val isOnboardingDone = settingsRepository.isOnboardingDone.first()
       val lastSeenChangelogVersion = settingsRepository.lastSeenChangelogVersion.first()
       if (isOnboardingDone && lastSeenChangelogVersion != appInfo.versionName) {
-        _state.update { it.copy(showChangelog = true) }
-        val showBanner = shouldShowChangelogPricingBanner()
-        _state.update { it.copy(showChangelogPricingBanner = showBanner) }
+        // Bramante: the bundled changelog is Twine's, so it is not opened after updates.
+        settingsRepository.updateLastSeenChangelogVersion(appInfo.versionName)
       }
     }
 
@@ -175,6 +189,23 @@ class AppViewModel(
         .onEach { severity -> Logger.setMinSeverity(severity.toKermitSeverity()) }
         .launchIn(viewModelScope)
     }
+  }
+
+  /** Looks for a new version and for feeds with problems, each of them only when it's due. */
+  fun onAppStarted() {
+    if (periodicChecks?.isActive == true) return
+    periodicChecks =
+      viewModelScope.launch {
+        if (!settingsRepository.isOnboardingDone.first()) return@launch
+        // Leaves the network to the sync and to the articles on screen first.
+        delay(PERIODIC_CHECKS_DELAY)
+        appUpdateChecker.checkIfDue()
+        feedWatcher.checkIfDue()
+      }
+  }
+
+  fun onFeedAlertSeen() {
+    viewModelScope.launch { feedWatcher.alertSeen() }
   }
 
   fun onPostOpened(postId: String) {
@@ -315,10 +346,16 @@ class AppViewModel(
     }
   }
 
-  private fun refreshFeedsIfExpired() {
+  private fun refreshFeedsOnLaunch() {
     viewModelScope.launch {
       delay(1500.milliseconds)
-      if (refreshPolicy.hasExpired()) {
+      if (
+        shouldTriggerLaunchSync(
+          syncOnAppLaunch = settingsRepository.syncOnAppLaunch.first(),
+          hasRefreshPolicyExpired = refreshPolicy::hasExpired,
+          syncState = syncCoordinator.syncState.value,
+        )
+      ) {
         syncCoordinator.triggerPull()
       }
     }
@@ -351,3 +388,12 @@ private data class ReaderAppearanceSettings(
   val fontScaleFactor: Float,
   val lineHeightScaleFactor: Float,
 )
+
+internal suspend fun shouldTriggerLaunchSync(
+  syncOnAppLaunch: Boolean,
+  hasRefreshPolicyExpired: suspend () -> Boolean,
+  syncState: SyncState,
+): Boolean {
+  if (syncState is SyncState.InProgress) return false
+  return syncOnAppLaunch || hasRefreshPolicyExpired()
+}

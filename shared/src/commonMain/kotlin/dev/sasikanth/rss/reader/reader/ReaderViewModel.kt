@@ -298,7 +298,8 @@ class ReaderViewModel(
     sessionCoordinator.onPostPageChanged(
       postId = post.id,
       postIndex = postIndex,
-      shouldMarkReadImmediately = !post.read && post.audioUrl.isNullOrBlank(),
+      // Bramante: podcast episodes are marked read when opened too, like articles.
+      shouldMarkReadImmediately = !post.read,
       markPostRead = {
         rssRepository.updatePostReadStatus(
           read = true,
@@ -313,8 +314,7 @@ class ReaderViewModel(
     if (openedPostItems.isEmpty()) return
 
     val posts = postRepository.postsByIds(openedPostItems)
-    val postsToMarkAsRead =
-      posts.asSequence().filter { it.audioUrl.isNullOrBlank() }.map { it.id }.toSet()
+    val postsToMarkAsRead = posts.asSequence().map { it.id }.toSet()
 
     if (postsToMarkAsRead.isNotEmpty()) {
       rssRepository.updatePostReadStatus(

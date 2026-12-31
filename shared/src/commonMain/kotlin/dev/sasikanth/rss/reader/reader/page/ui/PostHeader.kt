@@ -233,6 +233,7 @@ internal fun PostHeader(
           config = ReaderPostMetadataConfig,
           onDropdownChange = { showDropdown = it },
           onSourceClick = {},
+          shareOnlyActions = true,
         )
       }
     }

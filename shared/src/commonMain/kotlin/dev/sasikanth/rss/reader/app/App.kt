@@ -78,7 +78,9 @@ import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.SavedStateHandle
+import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.lifecycle.viewmodel.navigation3.rememberViewModelStoreNavEntryDecorator
@@ -106,6 +108,7 @@ import dev.sasikanth.rss.reader.debug.ui.DebugPerformanceOverlay
 import dev.sasikanth.rss.reader.discovery.DiscoveryViewModel
 import dev.sasikanth.rss.reader.feed.FeedViewModel
 import dev.sasikanth.rss.reader.feedhealth.FeedHealthViewModel
+import dev.sasikanth.rss.reader.feedhealth.ui.FeedAlertDialog
 import dev.sasikanth.rss.reader.feeds.FeedsEvent
 import dev.sasikanth.rss.reader.feeds.FeedsViewModel
 import dev.sasikanth.rss.reader.freshrss.FreshRssLoginViewModel
@@ -161,6 +164,7 @@ import dev.sasikanth.rss.reader.ui.rememberAppAmbientBackdropController
 import dev.sasikanth.rss.reader.ui.rememberContentWashDimState
 import dev.sasikanth.rss.reader.ui.rememberDynamicColorState
 import dev.sasikanth.rss.reader.ui.systemDynamicColorScheme
+import dev.sasikanth.rss.reader.update.AppUpdateHost
 import dev.sasikanth.rss.reader.utils.ExternalUriHandler
 import dev.sasikanth.rss.reader.utils.InAppRating
 import dev.sasikanth.rss.reader.utils.LocalAmoledSetting
@@ -174,6 +178,7 @@ import dev.sasikanth.rss.reader.utils.LocalShowFeedFavIconSetting
 import dev.sasikanth.rss.reader.utils.LocalWindowSizeClass
 import dev.sasikanth.rss.reader.utils.ShortcutDispatcher
 import dev.sasikanth.rss.reader.utils.detectPointerInput
+import dev.sasikanth.rss.reader.utils.heldDuringFullscreenVideo
 import dev.sasikanth.rss.reader.utils.horizontalResizePointerIcon
 import dev.sasikanth.rss.reader.utils.updateWindowBackdropColor
 import kotlin.time.Duration.Companion.milliseconds
@@ -267,8 +272,10 @@ fun App(
       defaultDarkAppColorScheme = darkAppColorScheme(),
     )
   val coroutineScope = rememberCoroutineScope()
-  val windowInfo = splitFriendlyWindowInfo(currentWindowAdaptiveInfoV2())
+  val windowInfo = heldDuringFullscreenVideo(splitFriendlyWindowInfo(currentWindowAdaptiveInfoV2()))
   val snackbarHostState = remember { SnackbarHostState() }
+
+  LifecycleEventEffect(Lifecycle.Event.ON_START) { appViewModel.onAppStarted() }
 
   // Desktop installs a dispatcher at the window so shortcuts survive whatever holds focus.
   // Other platforms have no such hook, so the root gets one that key events bubble up into.
@@ -339,6 +346,16 @@ fun App(
           top is Screen.Main || top is Screen.Reader
         }
       }
+    // On a phone-sized screen (folded foldable) the list stays in portrait; an open article follows
+    // the device and can be read in landscape.
+    val smallestSideDp =
+      with(LocalDensity.current) {
+        val size = LocalWindowInfo.current.containerSize
+        minOf(size.width, size.height).toDp()
+      }
+    val isReaderOnTop by
+      remember(backStack) { derivedStateOf { backStack.lastOrNull() is Screen.Reader } }
+    PortraitLock(portrait = smallestSideDp < SplitMinHeight && !isReaderOnTop)
     val isTopScreenFloatingDeckHostState =
       remember(backStack) { derivedStateOf { isFloatingDeckHostBackStack(backStack) } }
     val hasBottomSheetOverlayState =
@@ -510,7 +527,7 @@ fun App(
 
       val density = LocalDensity.current
       val layoutDirection = LocalLayoutDirection.current
-      val containerSize = LocalWindowInfo.current.containerSize
+      val containerSize = heldDuringFullscreenVideo(LocalWindowInfo.current.containerSize)
       val windowWidth = with(density) { containerSize.width.toDp() }
       val windowHeight = with(density) { containerSize.height.toDp() }
       // Unfolded phones (narrower than 840 dp) get slimmer minimum panes so both fit side by side.
@@ -1350,6 +1367,21 @@ fun App(
       }
 
       VpnAssistHost()
+
+      AppUpdateHost(appViewModel.appUpdateChecker)
+
+      val appUpdatePrompt by appViewModel.appUpdateChecker.prompt.collectAsStateWithLifecycle()
+      val feedAlert by appViewModel.feedAlert.collectAsStateWithLifecycle()
+      if (feedAlert.isNotEmpty() && appUpdatePrompt == null) {
+        FeedAlertDialog(
+          feeds = feedAlert,
+          onOpenFeedHealth = {
+            appViewModel.onFeedAlertSeen()
+            navigator.navigate(Screen.FeedHealth)
+          },
+          onDismiss = appViewModel::onFeedAlertSeen,
+        )
+      }
     }
   }
 }
@@ -1455,6 +1487,7 @@ internal fun calculateReaderPaneWidth(
 // so such windows are
 // treated as expanded.
 private val SplitMinWidth = 660.dp
+private val SplitMinHeight = 480.dp
 
 @Composable
 private fun splitFriendlyWindowInfo(info: WindowAdaptiveInfo): WindowAdaptiveInfo {
@@ -1462,6 +1495,25 @@ private fun splitFriendlyWindowInfo(info: WindowAdaptiveInfo): WindowAdaptiveInf
   val size = LocalWindowInfo.current.containerSize
   val widthDp = with(density) { size.width.toDp() }
   val heightDp = with(density) { size.height.toDp() }
+  // A phone on its side (a folded foldable too) is wide but short: no side-by-side panes there, the
+  // article simply takes the whole landscape screen.
+  if (heightDp < SplitMinHeight) {
+    if (
+      !info.windowSizeClass.isWidthAtLeastBreakpoint(WindowSizeClass.WIDTH_DP_MEDIUM_LOWER_BOUND)
+    ) {
+      return info
+    }
+    return remember(info, heightDp) {
+      WindowAdaptiveInfo(
+        windowSizeClass =
+          WindowSizeClass.BREAKPOINTS_V2.computeWindowSizeClass(
+            widthDp = WindowSizeClass.WIDTH_DP_MEDIUM_LOWER_BOUND.toFloat() - 1f,
+            heightDp = heightDp.value,
+          ),
+        windowPosture = info.windowPosture,
+      )
+    }
+  }
   if (
     info.windowSizeClass.isWidthAtLeastBreakpoint(WindowSizeClass.WIDTH_DP_EXPANDED_LOWER_BOUND) ||
       widthDp < SplitMinWidth

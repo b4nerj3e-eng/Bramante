@@ -31,6 +31,7 @@ import dev.sasikanth.rss.reader.core.model.local.filterDisplayAuthors
 import dev.sasikanth.rss.reader.core.model.local.sanitizeReadabilityByline
 import dev.sasikanth.rss.reader.core.network.FullArticleFetcher
 import dev.sasikanth.rss.reader.core.network.FullArticleUnavailableException
+import dev.sasikanth.rss.reader.core.network.utils.UrlUtils
 import dev.sasikanth.rss.reader.data.repository.PostContentRepository
 import dev.sasikanth.rss.reader.data.repository.SettingsRepository
 import dev.sasikanth.rss.reader.data.sync.PodcastChaptersCoordinator
@@ -219,10 +220,17 @@ class ReaderPageViewModel(
       )
       .stateIn(viewModelScope, SharingStarted.Eagerly, ReaderPreferences())
 
+  // Podcast episodes can be opened on the web too when their link is a page (not the audio file).
   val canShowWebView: Boolean =
     isReaderWebViewSupported &&
-      contentType is ReaderContentType.Article &&
-      readerPost.link.isNotBlank()
+      readerPost.link.isNotBlank() &&
+      when (val type = contentType) {
+        is ReaderContentType.Article -> true
+        is ReaderContentType.Podcast ->
+          !readerPost.link.equals(type.audioUrl, ignoreCase = true) &&
+            !UrlUtils.isDirectAudioUrl(readerPost.link)
+        else -> false
+      }
 
   private val _showWebView = MutableStateFlow(false)
   val showWebView: StateFlow<Boolean> = _showWebView

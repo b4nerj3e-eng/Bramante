@@ -50,6 +50,7 @@ import dev.sasikanth.rss.reader.settings.ui.items.ReportIssueSettingItem
 import dev.sasikanth.rss.reader.settings.ui.items.SettingItem
 import dev.sasikanth.rss.reader.ui.AppTheme
 import dev.sasikanth.rss.reader.ui.edgeToEdgeBottomFade
+import dev.sasikanth.rss.reader.update.AppUpdateStatus
 import dev.sasikanth.rss.reader.utils.Constants
 import dev.sasikanth.rss.reader.utils.restrictContentWidth
 import kotlinx.coroutines.launch
@@ -57,6 +58,14 @@ import org.jetbrains.compose.resources.stringResource
 import twine.shared.generated.resources.Res
 import twine.shared.generated.resources.changelogTitle
 import twine.shared.generated.resources.settingsAppInfoAndFeedback
+import twine.shared.generated.resources.settingsCheckUpdatesAvailable
+import twine.shared.generated.resources.settingsCheckUpdatesChecking
+import twine.shared.generated.resources.settingsCheckUpdatesFailed
+import twine.shared.generated.resources.settingsCheckUpdatesNowSubtitle
+import twine.shared.generated.resources.settingsCheckUpdatesNowTitle
+import twine.shared.generated.resources.settingsCheckUpdatesSubtitle
+import twine.shared.generated.resources.settingsCheckUpdatesTitle
+import twine.shared.generated.resources.settingsCheckUpdatesUpToDate
 import twine.shared.generated.resources.settingsDangerZone
 import twine.shared.generated.resources.settingsVersion
 
@@ -141,8 +150,41 @@ private fun SettingsAppInfoContent(
                 state.appInfo.versionName,
                 state.appInfo.versionCode,
               ),
-            onClick = openChangelog,
+            // The bundled changelog is Twine's, not Bramante's.
+            onClick = {},
           )
+        }
+
+        if (state.appInfo.platform == AppPlatform.Android) {
+          item {
+            SettingsSwitchItem(
+              title = stringResource(Res.string.settingsCheckUpdatesTitle),
+              subtitle = stringResource(Res.string.settingsCheckUpdatesSubtitle),
+              checked = state.checkUpdates,
+              onValueChanged = { dispatch(SettingsEvent.ToggleCheckUpdates(it)) },
+            )
+          }
+
+          item {
+            SettingItem(
+              title = stringResource(Res.string.settingsCheckUpdatesNowTitle),
+              subtitle =
+                when (val status = state.appUpdateStatus) {
+                  AppUpdateStatus.Idle -> stringResource(Res.string.settingsCheckUpdatesNowSubtitle)
+                  AppUpdateStatus.Checking ->
+                    stringResource(Res.string.settingsCheckUpdatesChecking)
+                  AppUpdateStatus.UpToDate ->
+                    stringResource(Res.string.settingsCheckUpdatesUpToDate)
+                  AppUpdateStatus.Failed -> stringResource(Res.string.settingsCheckUpdatesFailed)
+                  is AppUpdateStatus.Available ->
+                    stringResource(
+                      Res.string.settingsCheckUpdatesAvailable,
+                      status.update.versionName,
+                    )
+                },
+              onClick = { dispatch(SettingsEvent.CheckUpdatesNow) },
+            )
+          }
         }
 
         item {

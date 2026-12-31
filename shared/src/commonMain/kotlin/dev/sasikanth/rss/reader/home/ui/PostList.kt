@@ -19,11 +19,14 @@ package dev.sasikanth.rss.reader.home.ui
 import androidx.compose.animation.core.VisibilityThreshold
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.calculateEndPadding
 import androidx.compose.foundation.layout.calculateStartPadding
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.systemBars
 import androidx.compose.foundation.lazy.LazyColumn
@@ -63,6 +66,7 @@ import dev.sasikanth.rss.reader.utils.LocalPostListStyle
 import dev.sasikanth.rss.reader.utils.PINNED_SOURCES_BOTTOM_BAR_HEIGHT
 import kotlinx.collections.immutable.ImmutableList
 import kotlinx.coroutines.FlowPreview
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.launch
 
@@ -106,7 +110,7 @@ internal fun PostsList(
   isProgrammaticScroll: () -> Boolean = { false },
   onScrollStateChanged: (Boolean) -> Unit = {},
 ) {
-  val itemAnimationsEnabled =
+  val structureAnimationsEnabled =
     rememberItemAnimationsEnabled(
       featuredPosts.isNotEmpty(),
       homeViewMode,
@@ -114,6 +118,17 @@ internal fun PostsList(
       postsSortOrder,
       activeSourceId,
     )
+  // Coming back from the reader, the list jumps to the last article read and posts read in the
+  // meantime can change around it; animating all that made the cards fly past as if the list
+  // scrolled by itself at high speed. Item animations wait until the list has been still a moment.
+  var settledAfterReturn by remember { mutableStateOf(false) }
+  LaunchedEffect(selectedPostIndex) {
+    settledAfterReturn = false
+    delay(ITEM_ANIMATIONS_SETTLE_MILLIS)
+    settledAfterReturn = true
+  }
+  val itemAnimationsEnabled =
+    structureAnimationsEnabled && settledAfterReturn && !isProgrammaticScroll()
 
   val listItemPadding = postListPadding
   val compactItemPadding = compactPostListPadding
@@ -235,7 +250,11 @@ internal fun PostsList(
       key = { index -> posts.peek(index)?.let(PostListKey::encode) ?: index },
       contentType = { postItemContentType(homeViewMode) },
     ) { index ->
-      val post = posts[index] ?: return@items
+      val post = posts[index]
+      if (post == null) {
+        PostPlaceholder(homeViewMode)
+        return@items
+      }
       val highlighted = post.id == activeReaderPostId || index == selectedPostIndex
       val itemModifier = if (itemAnimationsEnabled) animatePostItem() else Modifier
       val markAboveCallback =
@@ -369,6 +388,23 @@ internal fun PostsList(
 }
 
 /**
+ * Holds the place of a post that hasn't been loaded yet. It must take up space: with an empty item,
+ * the list went through hundreds of them to fill the screen, each one asked to load the posts
+ * around it, and the list jumped to other parts instead of staying where it was.
+ */
+@Composable
+internal fun PostPlaceholder(homeViewMode: HomeViewMode) {
+  val height =
+    when (homeViewMode) {
+      HomeViewMode.Expanded -> 360.dp
+      HomeViewMode.Default -> 220.dp
+      HomeViewMode.Simple -> 120.dp
+      HomeViewMode.Compact -> 56.dp
+    }
+  Spacer(Modifier.fillMaxWidth().height(height))
+}
+
+/**
  * Item add/remove animations are only meaningful while the list keeps its identity. Switching the
  * source, view mode, filter or sort order swaps the whole backing list, and showing/hiding the
  * featured section resizes item 0 and flips the list's top content padding — animating placement
@@ -387,6 +423,8 @@ private fun rememberItemAnimationsEnabled(vararg structureInputs: Any?): Boolean
 
   return settledKey === structureKey
 }
+
+private const val ITEM_ANIMATIONS_SETTLE_MILLIS = 2000L
 
 private fun LazyItemScope.animatePostItem(): Modifier =
   Modifier.animateItem(
