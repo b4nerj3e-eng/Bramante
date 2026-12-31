@@ -31,6 +31,11 @@ import android.webkit.WebResourceError
 import android.webkit.WebResourceRequest
 import android.webkit.WebView
 import android.webkit.WebViewClient
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.material3.pulltorefresh.PullToRefreshDefaults
+import androidx.compose.material3.pulltorefresh.rememberPullToRefreshState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
@@ -38,7 +43,9 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
@@ -53,9 +60,12 @@ import dev.sasikanth.rss.reader.network.NetworkErrorKind
 import dev.sasikanth.rss.reader.network.networkBlockDetector
 import dev.sasikanth.rss.reader.reader.ui.ImageClickEvent
 import dev.sasikanth.rss.reader.reader.ui.LocalOnImageClick
+import dev.sasikanth.rss.reader.reader.ui.LocalReaderFind
 import dev.sasikanth.rss.reader.reader.ui.LocalReaderScrollReporter
+import dev.sasikanth.rss.reader.reader.ui.READER_FIND_DEBOUNCE_MILLIS
 import dev.sasikanth.rss.reader.translation.TranslationOutcome
 import dev.sasikanth.rss.reader.translation.translateToSpanish
+import dev.sasikanth.rss.reader.ui.AppTheme
 import dev.sasikanth.rss.reader.utils.ExternalLinks
 import dev.sasikanth.rss.reader.utils.FullscreenWebChromeClient
 import dev.sasikanth.rss.reader.utils.HoldToFastForward
@@ -64,6 +74,7 @@ import dev.sasikanth.rss.reader.utils.cancelTouch
 import kotlin.coroutines.resume
 import kotlin.math.abs
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.suspendCancellableCoroutine
 import org.jetbrains.compose.resources.getString
 import org.json.JSONArray
@@ -87,6 +98,11 @@ private class ReaderWebCallbacks {
   var onHistoryChanged: (WebView) -> Unit = {}
   var onPageColor: (Int) -> Unit = {}
   var onPageLoaded: () -> Unit = {}
+  var onPageVisible: () -> Unit = {}
+
+  /** How far the page is pulled down from its top; 1 is enough to reload it. */
+  var onPull: (Float) -> Unit = {}
+  var onPullEnd: (reload: Boolean) -> Unit = {}
 }
 
 private class ReaderWebViewTag(
@@ -151,6 +167,9 @@ internal actual fun ReaderWebView(
   var canGoBack by remember { mutableStateOf(false) }
   var pageLoads by remember { mutableIntStateOf(0) }
   var wasShown by remember { mutableStateOf(false) }
+  var isReloading by remember { mutableStateOf(false) }
+  val pullState = rememberPullToRefreshState()
+  val coroutineScope = rememberCoroutineScope()
 
   SideEffect {
     webViewRef?.readerTag?.callbacks?.apply {
@@ -177,8 +196,29 @@ internal actual fun ReaderWebView(
           ReaderWebPages.pageColors[url] = Color(argb)
         }
       }
-      this.onPageLoaded = { pageLoads++ }
+      this.onPageLoaded = {
+        pageLoads++
+        isReloading = false
+      }
+      this.onPageVisible = { isReloading = false }
+      this.onPull = { fraction ->
+        if (!isReloading) coroutineScope.launch { pullState.snapTo(fraction) }
+      }
+      this.onPullEnd = { reload ->
+        if (!isReloading) {
+          if (reload) {
+            isReloading = true
+            webViewRef?.reload()
+          } else {
+            coroutineScope.launch { pullState.animateToHidden() }
+          }
+        }
+      }
     }
+  }
+
+  LaunchedEffect(isReloading) {
+    if (isReloading) pullState.animateToThreshold() else pullState.animateToHidden()
   }
 
   // Translation of the page in place, with the phone's own translator. It runs again after
@@ -220,29 +260,67 @@ internal actual fun ReaderWebView(
     }
   }
 
+  // Search inside the page, with the WebView's own search: it marks the matches and scrolls to
+  // them.
+  val find = LocalReaderFind.current?.takeIf { active && it.isActive }
+  val findQuery = find?.query.orEmpty()
+  LaunchedEffect(webViewRef, find, findQuery, pageLoads) {
+    val webView = webViewRef ?: return@LaunchedEffect
+    if (find == null || findQuery.isBlank()) {
+      webView.setFindListener(null)
+      webView.clearMatches()
+      find?.onResults(matchCount = 0, currentMatch = -1)
+      return@LaunchedEffect
+    }
+    delay(READER_FIND_DEBOUNCE_MILLIS)
+    webView.setFindListener { activeMatch, matchCount, isDoneCounting ->
+      if (isDoneCounting && find.isActive) {
+        find.onResults(
+          matchCount = matchCount,
+          currentMatch = if (matchCount > 0) activeMatch else -1,
+        )
+      }
+    }
+    webView.findAllAsync(findQuery)
+  }
+  LaunchedEffect(webViewRef, find) {
+    find?.steps?.collect { forward -> webViewRef?.findNext(forward) }
+  }
+
   // After following a link inside the page, back returns to the previous page instead of leaving
   // the article.
   NavigationBackHandler(
     state = rememberNavigationEventState(NavigationEventInfo.None),
-    isBackEnabled = active && canGoBack,
+    isBackEnabled = active && canGoBack && find == null,
   ) {
     webViewRef?.goBack()
   }
 
-  AndroidView(
-    modifier = modifier,
-    factory = { context ->
-      val webView =
-        ReaderWebViewCache.take(url, context) ?: createReaderWebView(context).apply { loadUrl(url) }
-      canGoBack = webView.canGoBack()
-      webViewRef = webView
-      webView
-    },
-    onRelease = { webView ->
-      webViewRef = null
-      ReaderWebViewCache.park(url, webView)
-    },
-  )
+  Box(modifier = if (find != null) modifier.imePadding() else modifier) {
+    AndroidView(
+      modifier = Modifier.fillMaxSize(),
+      factory = { context ->
+        val webView =
+          ReaderWebViewCache.take(url, context)
+            ?: createReaderWebView(context).apply { loadUrl(url) }
+        canGoBack = webView.canGoBack()
+        webViewRef = webView
+        webView
+      },
+      onRelease = { webView ->
+        webViewRef = null
+        ReaderWebViewCache.park(url, webView)
+      },
+    )
+
+    PullToRefreshDefaults.Indicator(
+      modifier = Modifier.align(Alignment.TopCenter),
+      state = pullState,
+      isRefreshing = isReloading,
+      containerColor = AppTheme.colorScheme.surfaceContainerHigh,
+      color = AppTheme.colorScheme.primary,
+    )
+  }
 }
 
 /**
@@ -252,6 +330,17 @@ internal actual fun ReaderWebView(
  * turned screen, reloading would stop the video, so it's done only if the page doesn't fit.
  */
 private class FoldAwareWebView(context: Context) : WebView(context) {
+  /**
+   * Whether the current touch tried to scroll past the top of the page. The page reports it only
+   * when nothing inside it (a map, a box with its own scroll) used the gesture.
+   */
+  var pulledPastTop = false
+
+  override fun onOverScrolled(scrollX: Int, scrollY: Int, clampedX: Boolean, clampedY: Boolean) {
+    super.onOverScrolled(scrollX, scrollY, clampedX, clampedY)
+    if (clampedY && scrollY <= 0) pulledPastTop = true
+  }
+
   private val reloadIfCut = Runnable {
     if (canScrollHorizontally(1) || canScrollHorizontally(-1)) reload()
   }
@@ -359,6 +448,7 @@ private fun createReaderWebView(context: Context): WebView {
 
         override fun onPageCommitVisible(view: WebView, url: String?) {
           if (pageVisibleAt == 0L) pageVisibleAt = SystemClock.uptimeMillis()
+          callbacks.onPageVisible()
           view.evaluateJavascript(MEDIA_POLICY_SCRIPT, null)
           view.evaluateJavascript(IMAGE_TAP_SCRIPT, null)
           view.reportPageColor()
@@ -411,6 +501,7 @@ private fun createReaderWebView(context: Context): WebView {
     )
     if (WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)) {
       WebViewCompat.addDocumentStartJavaScript(this, MEDIA_FRAME_SCRIPT, setOf("*"))
+      WebViewCompat.addDocumentStartJavaScript(this, VIDEO_EMBED_SCRIPT, setOf("*"))
     }
 
     val gestureDetector =
@@ -447,6 +538,7 @@ private fun createReaderWebView(context: Context): WebView {
         onHold = { x, y, engage -> runMediaAction("fast", x, y) { if (it) engage() } },
         onRelease = { evaluateJavascript(FAST_FORWARD_END_SCRIPT, null) },
       )
+    chromeClient.onFullscreenTouch = holdToFastForward::onTouchEvent
 
     // Long press on an image or a paused video opens the same menu as in the RSS view (save,
     // share, copy link). Images are found by the WebView itself; videos are looked up in the page.
@@ -456,6 +548,10 @@ private fun createReaderWebView(context: Context): WebView {
     var lastMoveY = 0f
     var lastMoveScrollY = 0
     var movedSinceDown = false
+    // Pulling the page down from its top reloads it.
+    val pullThreshold = PullToRefreshDefaults.PositionalThreshold.value * density / PULL_FOLLOW
+    var startedAtTop = false
+    var pullStartY: Float? = null
     setOnLongClickListener { view ->
       val onMediaLongPress = callbacks.onMediaLongPress ?: return@setOnLongClickListener false
       val webView = view as WebView
@@ -486,6 +582,20 @@ private fun createReaderWebView(context: Context): WebView {
     setOnTouchListener { view, event ->
       if (holdToFastForward.onTouchEvent(event)) {
         cancelTouch(view, event)
+        pullStartY?.let { callbacks.onPullEnd(false) }
+        pullStartY = null
+        return@setOnTouchListener true
+      }
+      pullStartY?.let { startY ->
+        val pull = ((event.y - startY) / pullThreshold).coerceIn(0f, MAX_PULL)
+        when (event.actionMasked) {
+          MotionEvent.ACTION_MOVE -> callbacks.onPull(pull)
+          MotionEvent.ACTION_UP,
+          MotionEvent.ACTION_CANCEL -> {
+            pullStartY = null
+            callbacks.onPullEnd(event.actionMasked == MotionEvent.ACTION_UP && pull >= 1f)
+          }
+        }
         return@setOnTouchListener true
       }
       gestureDetector.onTouchEvent(event)
@@ -501,6 +611,8 @@ private fun createReaderWebView(context: Context): WebView {
         lastMoveY = event.rawY
         lastMoveScrollY = view.scrollY
         movedSinceDown = false
+        startedAtTop = view.scrollY <= 0
+        pulledPastTop = false
       }
       if (event.actionMasked == MotionEvent.ACTION_UP) {
         lastUserTouchAt = SystemClock.uptimeMillis()
@@ -524,6 +636,17 @@ private fun createReaderWebView(context: Context): WebView {
         if (dx > verticalLockSlop || dy > verticalLockSlop) movedSinceDown = true
         if (dy > verticalLockSlop && dy > dx) {
           view.parent?.requestDisallowInterceptTouchEvent(true)
+          if (
+            startedAtTop &&
+              pulledPastTop &&
+              event.y > lastTouchY &&
+              event.pointerCount == 1 &&
+              !canZoomOut()
+          ) {
+            pullStartY = event.y
+            cancelTouch(view, event)
+            return@setOnTouchListener true
+          }
         }
       }
       // Tell the page about the touch from here as well: some sites stop touch events before they
@@ -627,6 +750,10 @@ private fun WebView.runMediaAction(
 }
 
 private const val FIT_CHECK_MILLIS = 800L
+
+// How much of the finger's movement the reload indicator follows, and how far it can be pulled.
+private const val PULL_FOLLOW = 0.5f
+private const val MAX_PULL = 1.4f
 private const val FRAME_RESULT_TIMEOUT_MILLIS = 400L
 
 // Runs in the page and in every embedded frame. Finds the video under a point and seeks it 5 s
@@ -720,6 +847,49 @@ private val MEDIA_FRAME_SCRIPT =
         window.__bramanteMedia(d.bramanteMedia, d.x, d.y, true);
       }
     });
+  })();
+  """
+    .trimIndent()
+
+// Fixes for videos embedded in other sites' frames, mainly in Disqus comments. Disqus loads its
+// frame without permission for fullscreen, so no video inside a comment can use it; the permission
+// only counts if it's there before the frame loads. Disqus also leaves the video's thumbnail as the
+// background of a box taller than the player, so part of it shows below the video.
+private val VIDEO_EMBED_SCRIPT =
+  """
+  (function() {
+    if (window.__bramanteFrames) return;
+    window.__bramanteFrames = true;
+    var VIDEO_HOST = /(^|\.)(disqus\.com|youtube\.com|youtube-nocookie\.com|vimeo\.com|embedly\.com)$/;
+    function allow(f) {
+      if (f.allowFullscreen) return;
+      var host = '';
+      try { host = new URL(f.src, location.href).hostname; } catch (e) {}
+      if (VIDEO_HOST.test(host)) f.allowFullscreen = true;
+    }
+    var setAttribute = Element.prototype.setAttribute;
+    HTMLIFrameElement.prototype.setAttribute = function() {
+      setAttribute.apply(this, arguments);
+      allow(this);
+    };
+    var src = Object.getOwnPropertyDescriptor(HTMLIFrameElement.prototype, 'src');
+    Object.defineProperty(HTMLIFrameElement.prototype, 'src', {
+      configurable: true,
+      enumerable: src.enumerable,
+      get: src.get,
+      set: function(value) {
+        src.set.call(this, value);
+        allow(this);
+      }
+    });
+    if (location.hostname === 'disqus.com') {
+      document.addEventListener('DOMContentLoaded', function() {
+        var style = document.createElement('style');
+        style.textContent = '.media-activated .media-content-placeholder:has(iframe)' +
+          '{background:none!important;min-height:0!important}';
+        document.head.appendChild(style);
+      });
+    }
   })();
   """
     .trimIndent()

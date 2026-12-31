@@ -49,7 +49,9 @@ internal actual fun InlineVideoPlayer(url: String, modifier: Modifier) {
         settings.javaScriptEnabled = true
         settings.domStorageEnabled = true
         settings.mediaPlaybackRequiresUserGesture = false
-        webChromeClient = FullscreenWebChromeClient(context).also { tag = it }
+        val chromeClient = FullscreenWebChromeClient(context)
+        webChromeClient = chromeClient
+        tag = chromeClient
         // Holding the video plays it at double speed until the finger lifts. The embed is driven
         // through the YouTube player's postMessage interface (enablejsapi=1).
         val holdToFastForward =
@@ -58,6 +60,7 @@ internal actual fun InlineVideoPlayer(url: String, modifier: Modifier) {
             onHold = { _, _, engage -> evaluateJavascript(youTubeSetRateScript(2)) { engage() } },
             onRelease = { evaluateJavascript(youTubeSetRateScript(1), null) },
           )
+        chromeClient.onFullscreenTouch = holdToFastForward::onTouchEvent
         setOnTouchListener { view, event ->
           if (holdToFastForward.onTouchEvent(event)) {
             cancelTouch(view, event)

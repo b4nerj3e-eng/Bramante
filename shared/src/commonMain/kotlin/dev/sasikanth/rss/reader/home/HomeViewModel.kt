@@ -40,6 +40,7 @@ import dev.sasikanth.rss.reader.data.repository.PostKey
 import dev.sasikanth.rss.reader.data.repository.RssRepository
 import dev.sasikanth.rss.reader.data.repository.SettingsRepository
 import dev.sasikanth.rss.reader.data.sync.SyncCoordinator
+import dev.sasikanth.rss.reader.data.sync.SyncState
 import dev.sasikanth.rss.reader.data.utils.PostsFilterUtils
 import dev.sasikanth.rss.reader.home.ui.PostListKey
 import dev.sasikanth.rss.reader.media.AudioPlayer
@@ -51,6 +52,7 @@ import kotlin.time.Duration.Companion.hours
 import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Instant
 import kotlinx.collections.immutable.persistentListOf
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Job
@@ -181,6 +183,9 @@ class HomeViewModel(
       is HomeEvent.SyncVisiblePosts -> scrollReadPostsBuffer.syncVisiblePosts(event.visiblePosts)
       is HomeEvent.ChangeHomeViewMode -> changeHomeViewMode(event.homeViewMode)
       is HomeEvent.UpdateVisibleItemIndex -> updateVisibleItemIndex(event.index, event.postId)
+      is HomeEvent.SyncErrorShown -> {
+        state.update { if (it.syncError === event.error) it.copy(syncError = null) else it }
+      }
       HomeEvent.OnScreenStarted -> onScreenStarted()
       is HomeEvent.OnScreenStopped -> onScreenStopped(event)
       is HomeEvent.UpdateFeaturedSectionVisibility -> updateFeaturedSectionVisibility(event.visible)
@@ -443,7 +448,14 @@ class HomeViewModel(
       .launchIn(viewModelScope)
 
     syncCoordinator.syncState
-      .onEach { syncState -> state.update { it.copy(syncState = syncState) } }
+      .onEach { syncState ->
+        state.update {
+          it.copy(
+            syncState = syncState,
+            syncError = pendingSyncError(syncState = syncState, current = it.syncError),
+          )
+        }
+      }
       .launchIn(viewModelScope)
 
     rssRepository
@@ -550,6 +562,7 @@ class HomeViewModel(
           rssRepository.markPostsAsRead(postsAfter = postsAfter)
         }
       }
+      syncCoordinator.triggerPushOnBackground()
     }
   }
 
@@ -601,6 +614,7 @@ class HomeViewModel(
           }
 
         if (markedPosts.isNotEmpty()) {
+          syncCoordinator.triggerPushOnBackground()
           val scrollToAnchor =
             if (markAbove && currentState.postsType == PostsType.UNREAD) {
               PostKey(id = post.id, sourceId = post.sourceId)
@@ -626,6 +640,7 @@ class HomeViewModel(
     viewModelScope.launch {
       markRelativeMutex.withLock {
         rssRepository.updatePostReadStatusByKeys(posts = posts, read = false)
+        syncCoordinator.triggerPushOnBackground()
       }
     }
   }
@@ -729,6 +744,18 @@ private data class HomeUnreadStatus(
   val unreadSinceLastSync: UnreadSinceLastSync?,
   val lastRefreshedAt: LocalDateTime?,
 )
+
+/**
+ * The sync failure still to be shown to the user. A new or finished sync clears it, and a cancelled
+ * sync isn't a failure.
+ */
+internal fun pendingSyncError(syncState: SyncState, current: Exception?): Exception? =
+  when (syncState) {
+    is SyncState.Error -> syncState.exception.takeUnless { it is CancellationException }
+    is SyncState.InProgress,
+    SyncState.Complete -> null
+    SyncState.Idle -> current
+  }
 
 internal class ScrollReadPostsBuffer(
   private val scope: CoroutineScope,

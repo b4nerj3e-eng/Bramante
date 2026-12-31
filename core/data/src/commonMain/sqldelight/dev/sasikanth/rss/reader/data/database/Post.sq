@@ -1451,8 +1451,10 @@ UPDATE post SET syncedAt = :syncedAt WHERE id = :id;
 updatePostsSyncedAt:
 UPDATE post SET syncedAt = :syncedAt WHERE id IN :ids;
 
-updatePostsSyncedAtToUpdatedAt:
-UPDATE post SET syncedAt = updatedAt WHERE id IN :ids;
+updatePostSyncedAtIfUnchanged:
+UPDATE post
+SET syncedAt = :syncedAt
+WHERE id = :id AND sourceId = :sourceId AND updatedAt = :syncedAt;
 
 postsWithRemoteId:
 SELECT * FROM post WHERE remoteId IS NOT NULL;

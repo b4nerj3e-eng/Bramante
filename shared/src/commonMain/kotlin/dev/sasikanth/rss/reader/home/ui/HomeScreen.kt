@@ -177,9 +177,11 @@ import org.jetbrains.compose.resources.getPluralString
 import org.jetbrains.compose.resources.getString
 import org.jetbrains.compose.resources.stringResource
 import twine.shared.generated.resources.Res
+import twine.shared.generated.resources.feedHealthRetry
 import twine.shared.generated.resources.noFeeds
 import twine.shared.generated.resources.noNewPosts
 import twine.shared.generated.resources.postsMarkedAsRead
+import twine.shared.generated.resources.settingsSyncStatusFailure
 import twine.shared.generated.resources.swipeLeftGetStarted
 import twine.shared.generated.resources.swipeRightGetStarted
 import twine.shared.generated.resources.undo
@@ -289,6 +291,22 @@ internal fun HomeScreen(
       }
     }
     launch { viewModel.openPost.collect { (index, post) -> latestOpenPost(index, post) } }
+  }
+
+  LaunchedEffect(state.syncError) {
+    val error = state.syncError ?: return@LaunchedEffect
+    val title = getString(Res.string.settingsSyncStatusFailure)
+    val detail = error.message?.takeIf { it.isNotBlank() }
+    val result =
+      snackbarHostState.showSnackbar(
+        message = if (detail != null) "$title: $detail" else title,
+        actionLabel = getString(Res.string.feedHealthRetry),
+        duration = SnackbarDuration.Long,
+      )
+    viewModel.dispatch(HomeEvent.SyncErrorShown(error))
+    if (result == SnackbarResult.ActionPerformed) {
+      viewModel.dispatch(HomeEvent.OnSwipeToRefresh)
+    }
   }
 
   // Keyed to the window, not the pane, so the featured section stays hidden when this
@@ -955,12 +973,40 @@ private fun HomeContent(
               }
               else -> {
                 val adjustedIndex = (activePostIndex - numberOfFeaturedPosts + 1).coerceAtLeast(0)
+                val scrollToActivePost: suspend () -> Unit = {
+                  runProgrammaticScroll {
+                    postsListState.scrollToItem(
+                      adjustedIndex,
+                      scrollOffset = -(savedScrollOffset ?: topOffset),
+                    )
+                  }
+                }
 
-                runProgrammaticScroll {
-                  postsListState.scrollToItem(
-                    adjustedIndex,
-                    scrollOffset = -(savedScrollOffset ?: topOffset),
-                  )
+                val isLoaded = {
+                  val loadedPosts = latestPosts?.itemSnapshotList
+                  loadedPosts != null &&
+                    (adjustedIndex - 2..adjustedIndex - 1).all { index ->
+                      index !in loadedPosts.indices || loadedPosts[index] != null
+                    }
+                }
+                val wasLoaded = isLoaded()
+                scrollToActivePost()
+
+                if (!wasLoaded) {
+                  // The placeholders above the post don't measure the same as the posts that
+                  // replace them, so place it again, unless the user has scrolled meanwhile.
+                  val index = postsListState.firstVisibleItemIndex
+                  val offset = postsListState.firstVisibleItemScrollOffset
+                  val loaded = withTimeoutOrNull(3_000) { snapshotFlow(isLoaded).first { it } }
+                  withFrameNanos {}
+                  if (
+                    loaded != null &&
+                      !postsListState.isScrollInProgress &&
+                      postsListState.firstVisibleItemIndex == index &&
+                      postsListState.firstVisibleItemScrollOffset == offset
+                  ) {
+                    scrollToActivePost()
+                  }
                 }
               }
             }

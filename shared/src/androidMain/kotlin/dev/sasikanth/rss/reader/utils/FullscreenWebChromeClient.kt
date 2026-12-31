@@ -30,6 +30,7 @@ import android.os.Looper
 import android.os.Message
 import android.os.SystemClock
 import android.provider.Settings
+import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup
 import android.webkit.CookieManager
@@ -68,6 +69,12 @@ internal class FullscreenWebChromeClient(
   private val allowJsDialogs: () -> Boolean = { true },
 ) : WebChromeClient() {
 
+  /**
+   * Gets every touch on a fullscreen video. The video is then in a view of its own, so the web
+   * view's touch listener doesn't see them. Returns true to cancel the gesture in the video.
+   */
+  var onFullscreenTouch: ((MotionEvent) -> Boolean)? = null
+
   private val activity: Activity? = context.findActivity()
   private var customView: View? = null
   private var container: FrameLayout? = null
@@ -100,7 +107,7 @@ internal class FullscreenWebChromeClient(
     }
     val decor = activity.window.decorView as ViewGroup
     val frame =
-      FrameLayout(activity).apply {
+      FullscreenFrame(activity, onTouch = { onFullscreenTouch?.invoke(it) == true }).apply {
         setBackgroundColor(Color.BLACK)
         addView(
           view,
@@ -265,6 +272,18 @@ internal class FullscreenWebChromeClient(
     popups.toList().forEach { it.dismiss() }
     onHideCustomView()
     backCallback.remove()
+  }
+}
+
+@SuppressLint("ViewConstructor")
+private class FullscreenFrame(context: Context, private val onTouch: (MotionEvent) -> Boolean) :
+  FrameLayout(context) {
+  override fun dispatchTouchEvent(event: MotionEvent): Boolean {
+    if (!onTouch(event)) return super.dispatchTouchEvent(event)
+    val cancel = MotionEvent.obtain(event).apply { action = MotionEvent.ACTION_CANCEL }
+    super.dispatchTouchEvent(cancel)
+    cancel.recycle()
+    return true
   }
 }
 
