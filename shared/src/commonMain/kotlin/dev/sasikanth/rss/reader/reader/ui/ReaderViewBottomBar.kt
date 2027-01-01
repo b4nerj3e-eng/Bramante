@@ -98,16 +98,16 @@ import dev.sasikanth.rss.reader.reader.page.ui.ReaderWebPages
 import dev.sasikanth.rss.reader.resources.icons.ArticleShortcut
 import dev.sasikanth.rss.reader.resources.icons.Bookmark
 import dev.sasikanth.rss.reader.resources.icons.Bookmarked
+import dev.sasikanth.rss.reader.resources.icons.CheckCircle
 import dev.sasikanth.rss.reader.resources.icons.Close
 import dev.sasikanth.rss.reader.resources.icons.OpenBrowser
 import dev.sasikanth.rss.reader.resources.icons.Pause
 import dev.sasikanth.rss.reader.resources.icons.Play
 import dev.sasikanth.rss.reader.resources.icons.RSS
+import dev.sasikanth.rss.reader.resources.icons.RadioUnselected
 import dev.sasikanth.rss.reader.resources.icons.Settings
 import dev.sasikanth.rss.reader.resources.icons.Share
 import dev.sasikanth.rss.reader.resources.icons.TwineIcons
-import dev.sasikanth.rss.reader.resources.icons.Visibility
-import dev.sasikanth.rss.reader.resources.icons.VisibilityOff
 import dev.sasikanth.rss.reader.share.LocalShareHandler
 import dev.sasikanth.rss.reader.share.ShareResult
 import dev.sasikanth.rss.reader.ui.AppColorScheme
@@ -326,9 +326,9 @@ internal fun ReaderActionPill(
       if (onToggleReadClick != null) {
         PillIconButton(
           label = stringResource(if (postRead) Res.string.markAsUnRead else Res.string.markAsRead),
-          icon = if (postRead) TwineIcons.VisibilityOff else TwineIcons.Visibility,
+          icon = if (postRead) TwineIcons.CheckCircle else TwineIcons.RadioUnselected,
           onClick = onToggleReadClick,
-          contentColor = { colorScheme.onSurfaceVariant },
+          contentColor = { if (postRead) colorScheme.primary else colorScheme.onSurfaceVariant },
         )
       }
     }
@@ -557,9 +557,9 @@ internal fun ReaderSideActionPill(
     if (onToggleReadClick != null) {
       SideIconButton(
         label = stringResource(if (postRead) Res.string.markAsUnRead else Res.string.markAsRead),
-        icon = if (postRead) TwineIcons.VisibilityOff else TwineIcons.Visibility,
+        icon = if (postRead) TwineIcons.CheckCircle else TwineIcons.RadioUnselected,
         onClick = onToggleReadClick,
-        contentColor = { colorScheme.onSurfaceVariant },
+        contentColor = { if (postRead) colorScheme.primary else colorScheme.onSurfaceVariant },
       )
     }
     if (onTranslateClick != null && isWebView && postLink != null) {

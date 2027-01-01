@@ -67,12 +67,12 @@ import dev.sasikanth.rss.reader.resources.icons.ArrowDown
 import dev.sasikanth.rss.reader.resources.icons.ArrowUp
 import dev.sasikanth.rss.reader.resources.icons.Bookmark
 import dev.sasikanth.rss.reader.resources.icons.Bookmarked
+import dev.sasikanth.rss.reader.resources.icons.CheckCircle
 import dev.sasikanth.rss.reader.resources.icons.Comments
 import dev.sasikanth.rss.reader.resources.icons.MoreHorizFilled
+import dev.sasikanth.rss.reader.resources.icons.RadioUnselected
 import dev.sasikanth.rss.reader.resources.icons.Share
 import dev.sasikanth.rss.reader.resources.icons.TwineIcons
-import dev.sasikanth.rss.reader.resources.icons.Visibility
-import dev.sasikanth.rss.reader.resources.icons.VisibilityOff
 import dev.sasikanth.rss.reader.resources.icons.Website
 import dev.sasikanth.rss.reader.share.LocalShareHandler
 import dev.sasikanth.rss.reader.share.ShareResult
@@ -535,9 +535,9 @@ private fun PostActionsMenuItems(
       modifier = Modifier.fillMaxWidth(),
       leadingIcon =
         if (alwaysShowMarkAsUnread || postRead) {
-          TwineIcons.VisibilityOff
+          TwineIcons.RadioUnselected
         } else {
-          TwineIcons.Visibility
+          TwineIcons.CheckCircle
         },
       text = markAsReadLabel,
       contentDescription = markAsReadLabel,
